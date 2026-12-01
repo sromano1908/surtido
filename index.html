@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0a5a69">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://*.supabase.co; img-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Control de Surtido y Empaque</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header><div class="gutter bar">
+  <h1>Surtido y Empaque</h1>
+  <button id="syncChip" class="chip" type="button" hidden></button>
+  <button id="accountBtn" type="button" hidden></button>
+  <nav id="nav" aria-label="Vistas" hidden><a href="#tablero">Tablero</a><a href="#usuarios">Usuarios</a></nav>
+</div></header>
+<div id="modeBand" class="modeband" hidden><div class="gutter mode">
+  <strong id="modeText"></strong>
+  <div class="row"><button id="modePractice" type="button">Práctica</button><button id="modeLive" type="button">Operación</button></div>
+</div></div>
+
+<main class="gutter">
+  <div id="update" class="notice row" hidden><span>Hay una versión nueva.</span><button id="updateBtn" type="button">Actualizar</button></div>
+  <p id="notice" class="notice" role="status" hidden></p>
+
+  <section id="v-entrar" class="login" hidden>
+    <h2>Entrar</h2>
+    <p id="kept" class="notice" hidden></p>
+    <form id="loginForm">
+      <label>Correo<input id="email" type="email" autocomplete="username" required></label>
+      <label>Contraseña<input id="password" type="password" autocomplete="current-password" required></label>
+      <button id="loginBtn" class="primary" type="submit">Entrar</button>
+      <p class="muted">Necesitas internet para entrar. Después puedes escanear sin señal.</p>
+      <p id="loginMsg" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="v-crear" class="login" hidden>
+    <h2>Crea un PIN para este turno</h2>
+    <p>Lo usarás para abrir la app, también sin señal. No lo compartas.</p>
+    <form id="createForm">
+      <label>PIN de 6 números<input id="pin1" class="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" required></label>
+      <label>Repite el PIN<input id="pin2" class="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" required></label>
+      <button id="createBtn" class="primary" type="submit">Guardar PIN</button>
+      <p id="createMsg" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="v-pin" class="login" hidden>
+    <h2>Escribe tu PIN</h2>
+    <form id="pinForm">
+      <label>PIN<input id="pin" class="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" required></label>
+      <button id="pinBtn" class="primary" type="submit">Abrir</button>
+      <p id="pinMsg" class="error" role="alert"></p>
+    </form>
+    <button id="forgotBtn" type="button">Entrar con contraseña</button>
+    <p class="muted">Para entrar con contraseña necesitas internet. Las lecturas guardadas no se borran.</p>
+  </section>
+
+  <section id="v-escanear" hidden>
+    <div><h2 id="stageName"></h2><p id="stageHelp" class="muted"></p></div>
+    <div id="result" class="result" role="status" aria-live="assertive"><strong>Listo para escanear</strong><span>Escanea el primer pick.</span></div>
+    <div id="cam" class="cam" hidden>
+      <video id="video" playsinline muted></video><div class="aim" aria-hidden="true"></div>
+      <div class="row"><button id="torchBtn" type="button" aria-pressed="false" hidden>Linterna</button><button id="camStop" type="button">Cerrar cámara</button></div>
+    </div>
+    <button id="camBtn" class="primary big" type="button">Escanear con cámara</button>
+    <p id="camMsg" class="muted" hidden></p>
+    <form id="scanForm"><label>Lector Zebra o captura a mano
+      <span class="inline"><input id="scanInput" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="none" maxlength="120"><button id="typeBtn" type="button" aria-pressed="false">Teclado</button></span>
+    </label></form>
+    <button id="undoBtn" type="button" disabled>Deshacer última lectura</button>
+    <div><strong>Tus últimas lecturas en este teléfono</strong><ul id="recent"></ul><p id="emptyRecent" class="muted">Aquí verás si cada lectura ya se subió.</p></div>
+  </section>
+
+  <section id="v-tablero" hidden>
+    <div class="row"><h2 id="boardTitle">Avance</h2><label id="dayWrap">Día <input id="dayInput" type="date"></label></div>
+    <div><progress id="progress" max="1" value="0" aria-label="Picks cerrados"></progress><p id="progressText" class="muted">Cargando…</p></div>
+    <p class="muted">Las lecturas que siguen en los teléfonos aparecerán cuando se suban.</p>
+    <div id="flow" class="flow"></div>
+    <div id="reviewBox" class="review" hidden>
+      <h2>Por revisar</h2>
+      <p>Las lecturas en espera se aplican solas cuando se sube la que falta. Descarta una sólo si se escaneó por error.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Folio</th><th>Etapa</th><th>Escaneó</th><th>Hora del teléfono</th><th>Situación</th><th></th></tr></thead>
+        <tbody id="review"></tbody>
+      </table></div>
+    </div>
+    <div class="row">
+      <input id="search" type="search" placeholder="Buscar folio" aria-label="Buscar folio">
+      <button id="clearFilter" type="button">Ver todos</button>
+      <button id="exportBtn" type="button">Guardar registro (CSV)</button>
+      <span id="updated" class="muted"></span>
+    </div>
+    <div class="scroll"><table><thead><tr id="cols"></tr></thead><tbody id="rows"></tbody></table></div>
+    <p id="emptyRows" class="muted"></p>
+    <div id="resetWrap" class="row"><button id="resetBtn" type="button">Reiniciar práctica</button><span id="resetMsg" role="status"></span></div>
+    <h2>Correcciones</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Hora</th><th>Folio</th><th>Etapa</th><th>Escaneó</th><th>Corrigió</th><th>Motivo</th></tr></thead>
+      <tbody id="fixes"></tbody>
+    </table></div>
+    <p id="emptyFixes" class="muted">No hay correcciones.</p>
+  </section>
+
+  <section id="v-usuarios" hidden>
+    <h2>Usuarios</h2>
+    <p>Crea cada cuenta en Supabase. Cuando aparezca aquí, asígnale clave y rol, y actívala. Antes de desactivar a alguien, pídele que suba sus lecturas pendientes.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Correo</th><th>Clave</th><th>Rol</th><th>Activo</th><th></th></tr></thead>
+      <tbody id="users"></tbody>
+    </table></div>
+    <p id="userMsg" role="status"></p>
+  </section>
+</main>
+
+<dialog id="accountDialog"><div class="stack">
+  <h2 id="who"></h2>
+  <p id="expiry"></p>
+  <p id="syncText"></p>
+  <p id="storageText" class="muted"></p>
+  <button id="syncBtn" class="primary" type="button">Subir ahora</button>
+  <button id="reloginBtn" type="button" hidden>Volver a entrar para subir</button>
+  <button id="installBtn" type="button" hidden>Instalar en este teléfono</button>
+  <button id="passBtn" type="button">Cambiar contraseña</button>
+  <button id="lockBtn" type="button">Bloquear con PIN</button>
+  <button id="logoutBtn" type="button">Cerrar sesión</button>
+  <button type="button" data-close>Volver</button>
+</div></dialog>
+
+<dialog id="fixDialog"><form id="fixForm">
+  <h2 id="fixTitle"></h2>
+  <p id="fixText"></p>
+  <label>Motivo<input id="fixReason" minlength="5" maxlength="200" required autocomplete="off"></label>
+  <p id="fixMsg" class="error" role="alert"></p>
+  <div class="row"><button id="fixOk" class="primary" type="submit"></button><button type="button" data-close>Cancelar</button></div>
+</form></dialog>
+
+<dialog id="passDialog"><form id="passForm">
+  <h2>Cambiar contraseña</h2>
+  <label>Nueva contraseña<input id="newPass" type="password" minlength="12" required autocomplete="new-password"></label>
+  <p class="muted">Usa al menos 12 caracteres.</p>
+  <p id="passMsg" class="error" role="alert"></p>
+  <div class="row"><button class="primary" type="submit">Guardar contraseña</button><button type="button" data-close>Cancelar</button></div>
+</form></dialog>
+
+<script src="vendor/supabase-2.45.4.js"></script>
+<script src="config.js"></script>
+<script src="local.js"></script>
+<script src="camara.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
