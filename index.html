@@ -16,8 +16,9 @@
 <div class="brand"><div class="gutter brandrow">
   <img class="logo" src="icons/logo-oscuro.svg" width="1181" height="411" alt="Stovmex">
   <img class="logo logo-print" src="icons/logo-claro.svg" width="1181" height="411" alt="Stovmex">
-  <p><strong>App interna</strong><span>Sólo personal autorizado</span></p>
+  <p><strong>App interna <span class="app-version" data-version></span></strong><span>Sólo personal autorizado</span></p>
 </div></div>
+<div class="workspace-header">
 <header><div class="gutter bar">
   <h1>Surtido y Empaque</h1>
   <button id="syncChip" class="chip" type="button" hidden></button>
@@ -25,9 +26,9 @@
   <nav id="nav" aria-label="Vistas" hidden><a href="#escanear">Escanear</a><a href="#tablero">Tablero</a><a href="#reportes">Reportes</a><a href="#usuarios">Usuarios</a><a href="#ayuda">Ayuda</a></nav>
 </div></header>
 <div id="modeBand" class="modeband" hidden><div class="gutter mode">
-  <strong id="modeText"></strong>
-  <div class="row"><button id="modePractice" type="button">Práctica</button><button id="modeLive" type="button">Operación</button></div>
+  <div class="mode-copy" role="status"><strong id="modeText"></strong><p id="modeHelp"></p></div>
 </div></div>
+</div>
 
 <main class="gutter">
   <div id="update" class="notice row" hidden><span>Hay una versión nueva.</span><button id="updateBtn" type="button">Actualizar</button></div>
@@ -70,7 +71,7 @@
   <section id="v-escanear" hidden>
     <p id="pendingWarn" class="notice" role="status" hidden></p>
     <div><h2 id="stageName"></h2><p id="stageHelp" class="muted"></p></div>
-    <div id="result" class="result" role="status" aria-live="assertive"><strong>Listo para escanear</strong><span>Escanea el primer pick.</span></div>
+    <div id="result" class="result" role="status" aria-live="assertive"><small id="scanMode" class="scan-mode" hidden>PRUEBA · NO CUENTA EN OPERACIÓN</small><strong>Listo para escanear</strong><span>Escanea el primer pick.</span></div>
     <div id="cam" class="cam" hidden>
       <video id="video" playsinline muted></video><div class="aim" aria-hidden="true"></div>
       <div class="row"><button id="torchBtn" type="button" aria-pressed="false" hidden>Linterna</button><button id="camStop" type="button">Cerrar cámara</button></div>
@@ -157,7 +158,8 @@
       <h3>Pasos</h3>
       <ol>
         <li><strong>Entra con tu propia cuenta</strong> y crea tu PIN. No los compartas. Revisa que arriba aparezca tu clave.</li>
-        <li><strong>Almacén y empacado deben usar el mismo modo:</strong> Práctica u Operación. Si usan modos distintos, la app no une sus lecturas.</li>
+        <li>La app inicia un turno en <strong>Operación</strong>. El modo se cambia sólo en <strong>Ajustes → Modo de trabajo</strong>. En Práctica verás un aviso amarillo: esas lecturas no cuentan en Operación.</li>
+        <li><strong>Almacén y empacado deben usar el mismo modo:</strong> Práctica u Operación. Si usan modos distintos, la app no une sus lecturas. Cambiar de modo no cambia las lecturas que ya guardaste.</li>
         <li><strong>Almacén</strong> escanea el pick cuando lo entrega.</li>
         <li><strong>Empacado</strong> escanea el mismo pick cuando lo recibe.</li>
         <li>Antes de terminar el turno, revisa que arriba diga <strong>Todo subido</strong>.</li>
@@ -217,9 +219,18 @@
     <p id="userMsg" role="status"></p>
   </section>
 </main>
+<footer class="gutter app-footer">Surtido y Empaque · <strong data-version></strong></footer>
 
-<dialog id="accountDialog"><div class="stack">
-  <h2 id="who"></h2>
+<dialog id="accountDialog" aria-labelledby="settingsTitle"><div class="stack">
+  <h2 id="settingsTitle">Ajustes</h2>
+  <p id="supportVersion" class="muted"></p>
+  <strong id="who"></strong>
+  <fieldset class="mode-settings">
+    <legend>Modo de trabajo</legend>
+    <p id="modeSettingsText"></p>
+    <div class="row"><button id="modeLive" type="button">Operación activa</button><button id="modePractice" type="button">Activar Práctica</button></div>
+    <p class="muted">Ambas áreas deben usar el mismo modo. Las lecturas ya guardadas conservan su modo.</p>
+  </fieldset>
   <p id="expiry"></p>
   <p id="syncText"></p>
   <p id="storageText" class="muted"></p>
@@ -257,6 +268,7 @@
   <div class="row"><button class="primary" type="submit">Guardar contraseña</button><button type="button" data-close>Cancelar</button></div>
 </form></dialog>
 
+<script src="version.js"></script>
 <script src="vendor/supabase-2.45.4.js"></script>
 <script src="config.js"></script>
 <script src="local.js"></script>

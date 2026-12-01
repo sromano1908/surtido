@@ -1,6 +1,8 @@
 "use strict";
 (() => {
 const $ = id => document.getElementById(id);
+const APP_VERSION = window.SURTIDO_VERSION;
+document.querySelectorAll("[data-version]").forEach(x => { x.textContent = "v" + APP_VERSION.numero; });
 const TZ = "America/Mexico_City";
 const FLOOR = ["almacen", "inventarios", "surtido", "recepcion", "tarima"];
 const ROLES = [["almacen", "Almacén"], ["inventarios", "Empacado"], ["supervisor", "Supervisor"], ["admin", "Administrador"],
@@ -16,7 +18,9 @@ const OLD_MS = 5 * 60 * 1000, BACKUP_MS = 24 * 60 * 60 * 1000;
 const BOARD_MS = 10000, RETRY_MS = 15000, PROFILE_MS = 10 * 60 * 1000;
 
 const store = (kind, k, v) => { try { const s = window[kind]; return v === undefined ? s.getItem(k) : v === null ? s.removeItem(k) : s.setItem(k, v); } catch { return null; } };
-let phase = "cargando", sb = null, me = null, draft = null, practice = store("localStorage", "modo") !== "operacion";
+// Operación al iniciar un turno. Una práctica elegida en Ajustes sólo se conserva en esta
+// ventana al recargar o desbloquear; no se hereda del modo guardado por versiones anteriores.
+let phase = "cargando", sb = null, me = null, draft = null, practice = store("sessionStorage", "modoTurno") === "practica";
 let recs = new Map(), seq = 0, shown = "", net = "ok"; // net: ok, offline, login, permiso o error
 let saving = Promise.resolve(), work = Promise.resolve(), syncing = false, again = false;
 let day = "", today = "", board = null, boardReq = 0, filter = "", fixing = null, resetArmed = 0, outArmed = 0;
@@ -93,6 +97,7 @@ async function endAccess(msg) {
   if (closing) return;
   await saving.catch(() => {});
   await Local.wipe();
+  store("sessionStorage", "modoTurno", null);
   await restart(msg);
 }
 async function showLogin(msg) {
@@ -111,6 +116,8 @@ function showStage() {
   $("stageName").textContent = me.etapa.nombre; $("stageHelp").textContent = me.etapa.ayuda;
 }
 async function enter(profile, fresh) {
+  if (fresh) { practice = false; store("sessionStorage", "modoTurno", null); }
+  waitingBefore = Infinity;
   me = profile; touched = Date.now(); checked = fresh ? Date.now() : 0;
   await Local.prune();
   const mine = (await Local.all()).filter(r => r.uid === me.id);
@@ -144,7 +151,7 @@ function route() {
   const ok = allowed(), v = phase === "app" ? view() : phase;
   for (const x of ["entrar", "crear", "pin", "escanear", "tablero", "reportes", "usuarios", "ayuda"]) $("v-" + x).hidden = x !== v;
   $("nav").hidden = ok.length < 2; $("accountBtn").hidden = phase !== "app";
-  $("accountBtn").textContent = me ? me.clave : "";
+  $("accountBtn").textContent = me ? "Ajustes · " + me.clave : "Ajustes";
   $("modeBand").hidden = !["escanear", "tablero", "reportes"].includes(v);
   document.querySelectorAll("#nav a").forEach(a => {
     const k = a.hash.slice(1); a.hidden = !ok.includes(k);
@@ -160,14 +167,19 @@ function route() {
 }
 function renderMode() {
   $("modeBand").classList.toggle("practice", practice);
-  $("modeText").textContent = practice ? "Práctica: no cuenta" : "Operación real";
+  $("modeText").textContent = practice ? "MODO DE PRUEBA" : "OPERACIÓN";
+  $("modeHelp").textContent = practice ? "Los escaneos NO cuentan en Operación." : "Los escaneos cuentan en la operación real.";
+  $("scanMode").hidden = !practice;
+  $("modeSettingsText").textContent = practice ? "Estás en Práctica. Para trabajar con pedidos reales, cambia a Operación." : "Estás en Operación. Activa Práctica sólo para hacer pruebas.";
   $("modePractice").setAttribute("aria-pressed", practice); $("modeLive").setAttribute("aria-pressed", !practice);
+  $("modePractice").textContent = practice ? "Práctica activa" : "Activar Práctica";
+  $("modeLive").textContent = practice ? "Usar Operación" : "Operación activa";
   $("dayWrap").hidden = $("repDayWrap").hidden = practice; $("resetWrap").hidden = !practice;
   $("boardTitle").textContent = practice ? "Avance de práctica" : "Avance del día";
 }
 function setMode(p) {
   if (p === practice) return;
-  practice = p; store("localStorage", "modo", p ? "practica" : "operacion");
+  practice = p; store("sessionStorage", "modoTurno", p ? "practica" : "operacion");
   board = null; boardReq++; filter = ""; day = ""; repDay = ""; report = null; repReq++; $("repMsg").textContent = ""; $("repList").replaceChildren(); shown = ""; $("resetMsg").textContent = ""; notice("");
   result("", "Listo para escanear", p ? "Estás en Práctica." : "Estás en Operación, con pedidos reales.");
   route(); renderScan();
@@ -288,10 +300,14 @@ async function sendOne(id) {
 }
 // Vuelve a enviar el mismo id. Como el servidor ya lo conoce, no crea otra lectura: sólo
 // devuelve el estado actual. Así el teléfono se entera cuando la etapa anterior lo entrega.
-let checking = false;
+let checking = false, waitingBefore = Infinity;
 async function checkWaiting(only) {
   if (checking || phase !== "app" || !isFloor() || closing) return;
-  const uid = me.id, list = mine().filter(r => r.estado === "espera" && (!only || r.id === only)).slice(0, 30);
+  const uid = me.id, waiting = mine().filter(r => r.estado === "espera");
+  // Continúa desde la última lectura revisada y vuelve al principio al llegar al final.
+  // El límite protege la conexión sin dejar fuera a las lecturas más antiguas.
+  const list = only ? waiting.filter(r => r.id === only) : waiting.filter(r => r.seq < waitingBefore)
+    .concat(waiting.filter(r => r.seq >= waitingBefore)).slice(0, 30);
   if (!list.length) return;
   checking = true;
   try {
@@ -301,6 +317,8 @@ async function checkWaiting(only) {
       await exclusive(async () => {
         let r = recs.get(id);
         if (!r || r.estado !== "espera") return;
+        // Avanza incluso si falla esta consulta: una lectura con error no debe bloquear las demás.
+        if (!only) waitingBefore = r.seq;
         const x = await rpc("subir_lectura", { p_id: r.id, p_codigo: r.codigo, p_etapa: r.etapa, p_practica: r.practica,
           p_leida_en: r.leida, p_reloj: new Date().toISOString() });
         if (!x || x.id !== r.id || !FINAL.includes(x.estado) || (x.estado === r.estado && x.mensaje === r.mensaje)) return;
@@ -372,6 +390,8 @@ async function renderAccount() {
   if (phase !== "app" || !me || !$("accountDialog").open) return;
   const n = pending().length;
   $("who").textContent = me.clave;
+  $("supportVersion").textContent = "Versión " + APP_VERSION.numero + " · " + APP_VERSION.fecha
+    + ". Indica esta versión al pedir soporte.";
   $("expiry").textContent = "Tu acceso termina: " + fmt(Local.expires(), true);
   $("syncText").hidden = $("syncBtn").hidden = !isFloor();
   $("syncText").textContent = n ? n + " lecturas por subir. " + NET[net] : net === "login" ? "No hay lecturas por subir. Tu sesión terminó; vuelve a entrar." : "Todo está subido.";
