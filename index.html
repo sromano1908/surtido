@@ -17,7 +17,7 @@
   <h1>Surtido y Empaque</h1>
   <button id="syncChip" class="chip" type="button" hidden></button>
   <button id="accountBtn" type="button" hidden></button>
-  <nav id="nav" aria-label="Vistas" hidden><a href="#tablero">Tablero</a><a href="#usuarios">Usuarios</a></nav>
+  <nav id="nav" aria-label="Vistas" hidden><a href="#tablero">Tablero</a><a href="#reportes">Reportes</a><a href="#usuarios">Usuarios</a></nav>
 </div></header>
 <div id="modeBand" class="modeband" hidden><div class="gutter mode">
   <strong id="modeText"></strong>
@@ -80,6 +80,10 @@
 
   <section id="v-tablero" hidden>
     <div class="row"><h2 id="boardTitle">Avance</h2><label id="dayWrap">Día <input id="dayInput" type="date"></label></div>
+    <div id="goalBox" class="goal">
+      <div><strong id="goalTitle"></strong><p id="goalText"></p></div>
+      <button id="goalBtn" type="button">Poner meta</button>
+    </div>
     <div><progress id="progress" max="1" value="0" aria-label="Picks cerrados"></progress><p id="progressText" class="muted">Cargando…</p></div>
     <p class="muted">Las lecturas que siguen en los teléfonos aparecerán cuando se suban.</p>
     <div id="flow" class="flow"></div>
@@ -94,18 +98,47 @@
     <div class="row">
       <input id="search" type="search" placeholder="Buscar folio" aria-label="Buscar folio">
       <button id="clearFilter" type="button">Ver todos</button>
-      <button id="exportBtn" type="button">Guardar registro (CSV)</button>
+      <button id="lateBtn" type="button" aria-pressed="false" hidden></button>
+      <button id="exportBtn" type="button">Descargar Excel</button>
       <span id="updated" class="muted"></span>
     </div>
     <div class="scroll"><table><thead><tr id="cols"></tr></thead><tbody id="rows"></tbody></table></div>
     <p id="emptyRows" class="muted"></p>
     <div id="resetWrap" class="row"><button id="resetBtn" type="button">Reiniciar práctica</button><span id="resetMsg" role="status"></span></div>
-    <h2>Correcciones</h2>
+    <h2>Correcciones y descartes</h2>
     <div class="scroll"><table>
-      <thead><tr><th>Hora</th><th>Folio</th><th>Etapa</th><th>Escaneó</th><th>Corrigió</th><th>Motivo</th></tr></thead>
+      <thead><tr><th>Tipo</th><th>Hora</th><th>Folio</th><th>Etapa</th><th>Escaneó</th><th>Hizo el cambio</th><th>Motivo</th></tr></thead>
       <tbody id="fixes"></tbody>
     </table></div>
-    <p id="emptyFixes" class="muted">No hay correcciones.</p>
+    <p id="emptyFixes" class="muted">No hay correcciones ni descartes.</p>
+  </section>
+
+  <section id="v-reportes" hidden>
+    <div class="row noprint"><h2>Reportes</h2><label id="repDayWrap">Día <input id="repDay" type="date"></label></div>
+    <div class="row noprint">
+      <button id="repSave" class="primary" type="button" disabled>Guardar reporte</button>
+      <button id="repExcel" type="button" disabled>Descargar Excel</button>
+      <button id="repPrint" type="button" disabled>Imprimir o PDF</button>
+      <button id="repLive" type="button" hidden>Ver datos actuales</button>
+    </div>
+    <p id="repMsg" class="noprint" role="status"></p>
+    <div id="repBody" hidden>
+      <h2 id="repTitle"></h2>
+      <p id="repInfo" class="muted"></p>
+      <p id="repWarn" class="notice" hidden></p>
+      <div class="scroll"><table><thead><tr><th>Dato</th><th>Valor</th></tr></thead><tbody id="repSummary"></tbody></table></div>
+      <h2>Lecturas por persona</h2>
+      <div class="scroll"><table><thead><tr><th>Persona</th><th>Etapa</th><th>Lecturas</th><th>Primera</th><th>Última</th></tr></thead><tbody id="repPeople"></tbody></table></div>
+      <h2>Pendientes de cerrar</h2>
+      <div class="scroll"><table><thead><tr><th>Folio</th><th>Día</th><th>Estado</th></tr></thead><tbody id="repOpen"></tbody></table></div>
+      <p id="repNoOpen" class="muted">No hay picks pendientes de cerrar.</p>
+    </div>
+    <div class="noprint">
+      <h2>Reportes guardados</h2>
+      <p class="muted">Cada reporte es una copia fija. Si llegan más lecturas, guarda otra versión; las anteriores se conservan.</p>
+      <div class="scroll"><table><thead><tr><th>Día</th><th>Guardado</th><th>Por</th><th>Cerrados</th><th>Pendientes</th><th></th></tr></thead><tbody id="repList"></tbody></table></div>
+      <p id="repEmpty" class="muted" hidden>Todavía no hay reportes guardados.</p>
+    </div>
   </section>
 
   <section id="v-usuarios" hidden>
@@ -133,6 +166,15 @@
   <button type="button" data-close>Volver</button>
 </div></dialog>
 
+<dialog id="goalDialog"><form id="goalForm">
+  <h2>Meta del día</h2>
+  <label>Total de picks<input id="goalTotal" type="number" inputmode="numeric" min="1" max="20000" step="1" required></label>
+  <label>Hora de colecta<input id="goalTime" type="time" required></label>
+  <label>Alertar si un pick espera más de (minutos)<input id="goalAlert" type="number" inputmode="numeric" min="1" max="720" step="1" required></label>
+  <p id="goalMsg" class="error" role="alert"></p>
+  <div class="row"><button class="primary" type="submit">Guardar meta</button><button type="button" data-close>Cancelar</button></div>
+</form></dialog>
+
 <dialog id="fixDialog"><form id="fixForm">
   <h2 id="fixTitle"></h2>
   <p id="fixText"></p>
@@ -153,6 +195,8 @@
 <script src="config.js"></script>
 <script src="local.js"></script>
 <script src="camara.js"></script>
+<script src="excel.js"></script>
+<script src="reportes.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

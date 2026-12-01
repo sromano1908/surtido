@@ -9,6 +9,8 @@ const PICK = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[0-9]+$/; // La misma regla que usa e
 const FINAL = ["aplicada", "duplicada", "espera", "rechazada", "descartada"];
 const TAGS = { aplicada: ["Subida", "ok"], duplicada: ["Ya estaba", "wait"], espera: ["En espera", "wait"],
   rechazada: ["Rechazada", "bad"], descartada: ["Descartada", "bad"], deshecha: ["Deshecha", "wait"] };
+const ALERT_MIN = 15; // Se usa mientras no haya una meta guardada.
+const { finalOf, isDone, stateOf, pace, waited } = Reportes;
 const BOARD_MS = 10000, RETRY_MS = 15000, PROFILE_MS = 10 * 60 * 1000;
 
 const store = (kind, k, v) => { try { const s = window[kind]; return v === undefined ? s.getItem(k) : v === null ? s.removeItem(k) : s.setItem(k, v); } catch { return null; } };
@@ -16,6 +18,7 @@ let phase = "cargando", sb = null, me = null, draft = null, practice = store("lo
 let recs = new Map(), seq = 0, shown = "", net = "ok"; // net: ok, offline, login, permiso o error
 let saving = Promise.resolve(), work = Promise.resolve(), syncing = false, again = false;
 let day = "", today = "", board = null, boardReq = 0, filter = "", fixing = null, resetArmed = 0, outArmed = 0;
+let repDay = "", report = null, repReq = 0;
 let audio = null, torch = null, camOn = false, touched = Date.now(), checked = 0, swReg = null, updating = false, installer = null, closing = false;
 
 const fmt = (t, full) => new Date(t).toLocaleString("es-MX", { timeZone: TZ, hour: "2-digit", minute: "2-digit", ...(full ? { day: "2-digit", month: "2-digit" } : {}) });
@@ -74,7 +77,7 @@ const isFloor = () => !!me && FLOOR.includes(me.rol);
 function allowed() {
   if (phase !== "app" || !me) return [];
   if (isFloor()) return me.etapa ? ["escanear"] : [];
-  return me.rol === "admin" ? ["tablero", "usuarios"] : me.rol === "supervisor" ? ["tablero"] : [];
+  return me.rol === "admin" ? ["tablero", "reportes", "usuarios"] : me.rol === "supervisor" ? ["tablero", "reportes"] : [];
 }
 // Recargar borra de la memoria la sesión y la clave del PIN. Lo guardado en el teléfono sigue ahí.
 async function restart(msg) {
@@ -137,10 +140,10 @@ async function refreshProfile() {
 const view = () => { const ok = allowed(), h = location.hash.slice(1); return ok.includes(h) ? h : ok[0] || ""; };
 function route() {
   const ok = allowed(), v = phase === "app" ? view() : phase;
-  for (const x of ["entrar", "crear", "pin", "escanear", "tablero", "usuarios"]) $("v-" + x).hidden = x !== v;
+  for (const x of ["entrar", "crear", "pin", "escanear", "tablero", "reportes", "usuarios"]) $("v-" + x).hidden = x !== v;
   $("nav").hidden = ok.length < 2; $("accountBtn").hidden = phase !== "app";
   $("accountBtn").textContent = me ? me.clave : "";
-  $("modeBand").hidden = v !== "escanear" && v !== "tablero";
+  $("modeBand").hidden = !["escanear", "tablero", "reportes"].includes(v);
   document.querySelectorAll("#nav a").forEach(a => {
     const k = a.hash.slice(1); a.hidden = !ok.includes(k);
     if (k === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
@@ -148,6 +151,7 @@ function route() {
   if (v !== "escanear") stopCam();
   renderMode(); renderChip();
   if (v === "tablero") { renderBoard(); loadBoard(); }
+  if (v === "reportes") { renderReport(); loadReport(); loadReports(); }
   if (v === "usuarios") loadUsers();
   if (v === "escanear") focusScan();
   if (v === "pin") $("pin").focus();
@@ -156,13 +160,13 @@ function renderMode() {
   $("modeBand").classList.toggle("practice", practice);
   $("modeText").textContent = practice ? "Práctica: no cuenta" : "Operación real";
   $("modePractice").setAttribute("aria-pressed", practice); $("modeLive").setAttribute("aria-pressed", !practice);
-  $("dayWrap").hidden = practice; $("resetWrap").hidden = !practice;
+  $("dayWrap").hidden = $("repDayWrap").hidden = practice; $("resetWrap").hidden = !practice;
   $("boardTitle").textContent = practice ? "Avance de práctica" : "Avance del día";
 }
 function setMode(p) {
   if (p === practice) return;
   practice = p; store("localStorage", "modo", p ? "practica" : "operacion");
-  board = null; boardReq++; filter = ""; day = ""; shown = ""; $("resetMsg").textContent = ""; notice("");
+  board = null; boardReq++; filter = ""; day = ""; repDay = ""; report = null; repReq++; $("repMsg").textContent = ""; $("repList").replaceChildren(); shown = ""; $("resetMsg").textContent = ""; notice("");
   result("", "Listo para escanear", p ? "Estás en Práctica." : "Estás en Operación, con pedidos reales.");
   route(); renderScan();
 }
@@ -374,13 +378,7 @@ async function loadBoard() {
     notice(e && (e.code === "42501" || isAuthError(e)) ? why(e) : board ? "No se pudo actualizar el tablero. Lo que ves puede estar atrasado." : "Se necesita internet para ver el tablero.");
   }
 }
-const finalOf = p => p.etapas[p.etapas.length - 1];
-function stateOf(p) {
-  for (let i = p.etapas.length - 1; i >= 0; i--) if (p.lecturas[p.etapas[i]]) return p.etapas[i];
-  return "pendiente";
-}
 const groupOf = p => p.atrasado ? "atrasado" : stateOf(p);
-const isDone = p => !!p.lecturas[finalOf(p)];
 function model() {
   const used = new Set(board.picks.flatMap(p => p.etapas));
   const steps = board.etapas.filter(e => e.activa || used.has(e.id));
@@ -388,42 +386,65 @@ function model() {
   if (board.picks.some(p => p.atrasado)) names.atrasado = "Pendientes de otros días";
   return { steps, names };
 }
+const GOAL = { completo: "Meta cumplida", vencida: "Ya pasó la hora de colecta", midiendo: "Midiendo el ritmo", "a-tiempo": "Van a tiempo", atrasado: "Van atrasados" };
+function renderGoal(current, live, now) {
+  const m = board.meta, box = $("goalBox"); box.className = "goal";
+  $("goalBtn").hidden = !live; $("goalBtn").textContent = m ? "Cambiar meta" : "Poner meta";
+  if (!m) {
+    $("goalTitle").textContent = live ? "Falta la meta del día" : "Ese día no tuvo meta";
+    $("goalText").textContent = live ? "Escribe el total de picks y la hora de colecta para saber si van a tiempo." : "";
+    return;
+  }
+  const p = pace(current, m, now), parts = [p.cerrados + " de " + p.total + " cerrados. Faltan " + p.faltan + "."];
+  if (live) box.classList.add(p.estado);
+  $("goalTitle").textContent = (live ? GOAL[p.estado] + " · " : "") + "Colecta: " + m.limite;
+  if (live && p.ritmo !== null) parts.push("Llevan " + p.ritmo + " por hora.");
+  if (live && p.necesario !== null) parts.push("Necesitan " + p.necesario + " por hora.");
+  if (live && p.estado === "midiendo") parts.push("El ritmo aparecerá 10 minutos después del primer cierre.");
+  if (p.sinEscanear) parts.push(p.sinEscanear + " todavía no se han escaneado.");
+  if (p.deMas) parts.push("Hay " + p.deMas + " más que el total. Revisa la meta.");
+  $("goalText").textContent = parts.join(" ");
+}
 function renderBoard() {
   $("dayInput").value = day || today; $("exportBtn").disabled = !board || !board.picks.length;
   if (!board) {
     $("progressText").textContent = "Cargando…"; $("progress").value = 0;
     for (const id of ["flow", "cols", "rows", "fixes", "review"]) $(id).replaceChildren();
-    $("reviewBox").hidden = true;
+    $("reviewBox").hidden = $("goalBox").hidden = $("lateBtn").hidden = true;
     $("emptyRows").hidden = $("emptyFixes").hidden = true;
     return;
   }
   const { steps, names } = model(), picks = board.picks, current = picks.filter(p => !p.atrasado), now = Date.parse(board.ahora);
   const live = practice || !day || day === today;
-  const count = {}, oldest = {};
+  const alertMin = board.meta ? board.meta.alerta_min : ALERT_MIN, isLate = p => live && waited(p, now) > alertMin;
+  const late = picks.filter(isLate).length, count = {}, oldest = {}, lateIn = {};
+  $("goalBox").hidden = false; renderGoal(current, live, now);
   for (const p of picks) {
-    const s = groupOf(p); count[s] = (count[s] || 0) + 1;
+    const s = groupOf(p); if (isLate(p)) lateIn[s] = (lateIn[s] || 0) + 1; count[s] = (count[s] || 0) + 1;
     if (!isDone(p)) { const t = Date.parse(p.lecturas[stateOf(p)].t); if (!oldest[s] || t < oldest[s]) oldest[s] = t; }
   }
   const done = current.filter(isDone).length;
   $("progress").max = Math.max(current.length, 1); $("progress").value = done;
   $("progressText").textContent = current.length ? done + " de " + current.length + " picks cerrados"
     : live && !practice ? "Todavía no hay picks escaneados hoy" : "No hay picks escaneados";
-  if (filter && !names[filter]) filter = "";
+  if (filter === "tarde" ? !late : filter && !names[filter]) filter = "";
+  $("lateBtn").hidden = !late; $("lateBtn").setAttribute("aria-pressed", filter === "tarde");
+  $("lateBtn").textContent = "Ver " + late + (late === 1 ? " atrasado" : " atrasados");
 
   const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.stage : "";
   $("flow").replaceChildren(...Object.entries(names).map(([k, n]) => {
-    const b = el("button", undefined, "stage"); b.type = "button"; b.dataset.stage = k; b.setAttribute("aria-pressed", filter === k);
+    const b = el("button", undefined, "stage" + (lateIn[k] ? " late" : "")); b.type = "button"; b.dataset.stage = k; b.setAttribute("aria-pressed", filter === k);
     const mins = oldest[k] ? Math.max(0, Math.floor((now - oldest[k]) / 60000)) : 0;
-    const wait = live && oldest[k] ? "El más antiguo: " + (mins < 120 ? mins + " min" : Math.floor(mins / 60) + " h") : "";
+    const wait = live && oldest[k] ? "El más antiguo: " + (mins < 120 ? mins + " min" : Math.floor(mins / 60) + " h") + (lateIn[k] ? " · " + lateIn[k] + (lateIn[k] === 1 ? " espera" : " esperan") + " más de " + alertMin + " min" : "") : "";
     b.append(el("span", n), el("b", String(count[k] || 0)), el("small", wait)); return b;
   }));
   if (focus) { const b = $("flow").querySelector('[data-stage="' + focus + '"]'); if (b) b.focus({ preventScroll: true }); }
 
   $("cols").replaceChildren(...["Folio", "Día", "Estado", ...steps.map(e => e.nombre)].map(t => el("th", t)));
   const q = canon($("search").value);
-  const shown = picks.filter(p => (!filter || groupOf(p) === filter) && (!q || canon(p.folio).includes(q)));
+  const shown = picks.filter(p => (!filter || (filter === "tarde" ? isLate(p) : groupOf(p) === filter)) && (!q || canon(p.folio).includes(q)));
   $("rows").replaceChildren(...shown.map(p => {
-    const tr = el("tr"), st = el("td"), s = stateOf(p);
+    const tr = el("tr", undefined, isLate(p) ? "late" : ""), st = el("td"), s = stateOf(p);
     st.append(el("span", names[groupOf(p)], "pill" + (isDone(p) ? " done" : "")));
     tr.append(el("td", p.folio), el("td", practice ? "Práctica" : p.dia), st);
     for (const e of steps) {
@@ -445,20 +466,21 @@ function renderBoard() {
     tr.append(...[c.folio, c.etapa, c.quien, fmt(c.t, true) + (c.dudosa ? " · Revisar hora" : ""), c.mensaje].map(x => el("td", x)), td); return tr;
   }));
   $("fixes").replaceChildren(...board.correcciones.map(c => {
-    const tr = el("tr"); tr.append(...[fmt(c.t, true), c.folio, c.etapa, c.escaneo, c.corrigio, c.motivo].map(x => el("td", x))); return tr;
+    const tr = el("tr"); tr.append(...[c.tipo || "Corrección", fmt(c.t, true), c.folio, c.etapa, c.escaneo, c.corrigio, c.motivo].map(x => el("td", x))); return tr;
   }));
   $("emptyFixes").hidden = board.correcciones.length > 0;
 }
-function exportCsv() {
-  // Evita que Excel interprete el texto como fórmula.
-  const safe = v => { v = String(v == null ? "" : v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
-  const full = t => new Date(t).toLocaleString("sv-SE", { timeZone: TZ });
-  const { steps, names } = model();
-  const out = [["Folio", "Día", "Estado", ...steps.flatMap(e => [e.nombre + " hora", e.nombre + " persona", e.nombre + " hora del teléfono", e.nombre + " hora en que subió", e.nombre + " revisar hora"])]];
-  for (const p of board.picks) out.push([p.folio, p.dia, names[groupOf(p)], ...steps.flatMap(e => { const r = p.lecturas[e.id]; return r ? [full(r.t), r.quien, full(r.telefono), full(r.recibida), r.dudosa ? "Sí" : ""] : ["", "", "", "", ""]; })]);
-  const a = el("a"), url = URL.createObjectURL(new Blob(["﻿" + out.map(r => r.map(safe).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
-  a.href = url; a.download = "surtido-" + (practice ? "practica" : day || today) + ".csv"; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+async function boardExcel() {
+  const p = practice, d = day || null; $("exportBtn").disabled = true;
+  try { Reportes.download(await rpc("reporte", { p_dia: d, p_practica: p })); }
+  catch (e) { notice(why(e)); }
+  $("exportBtn").disabled = !board || !board.picks.length;
+}
+async function saveGoal() {
+  try {
+    await rpc("guardar_meta", { p_practica: practice, p_total: Number($("goalTotal").value), p_limite: $("goalTime").value, p_alerta: Number($("goalAlert").value) });
+    $("goalDialog").close(); loadBoard();
+  } catch (e) { $("goalMsg").textContent = why(e); }
 }
 
 async function resetPractice() {
@@ -470,6 +492,69 @@ async function resetPractice() {
   resetArmed = 0; $("resetBtn").textContent = "Reiniciar práctica";
   try { await rpc("reiniciar_practica"); $("resetMsg").textContent = "La práctica volvió a empezar."; loadBoard(); }
   catch (e) { $("resetMsg").textContent = why(e); }
+}
+
+// ------------------------------------------------------------ Reportes
+async function loadReport() {
+  if (view() !== "reportes" || (report && report.guardado)) return;
+  const req = ++repReq;
+  try {
+    const r = await rpc("reporte", { p_dia: practice ? null : repDay || null, p_practica: practice });
+    if (req !== repReq) return;
+    report = r; $("repMsg").textContent = ""; renderReport();
+  } catch (e) { if (req === repReq) { report = null; renderReport(); $("repMsg").textContent = why(e); } }
+}
+async function loadReports() {
+  const p = practice;
+  try {
+    const list = await rpc("listar_reportes", { p_practica: p });
+    if (p !== practice || view() !== "reportes") return;
+    $("repList").replaceChildren(...list.map(x => {
+      const tr = el("tr"), td = el("td");
+      for (const [k, t] of [["ver", "Ver"], ["excel", "Excel"]]) { const b = el("button", t); b.type = "button"; b.dataset.rep = x.id; b.dataset.act = k; td.append(b); }
+      tr.append(...[p ? "Práctica" : x.dia, fmt(x.creado_en, true), x.quien, x.cerrados, x.pendientes].map(v => el("td", String(v))), td); return tr;
+    }));
+    $("repEmpty").hidden = list.length > 0;
+  } catch (e) { $("repMsg").textContent = why(e); }
+}
+function renderReport() {
+  const r = report, ready = !!r;
+  $("repBody").hidden = !ready; $("repExcel").disabled = $("repPrint").disabled = !ready;
+  $("repSave").disabled = !ready || !!r.guardado; $("repLive").hidden = !ready || !r.guardado;
+  if (!ready) { $("repDay").value = repDay; return; }
+  $("repDay").value = r.dia;
+  $("repTitle").textContent = r.practica ? "Reporte de Práctica" : "Reporte del " + r.dia;
+  $("repInfo").textContent = r.guardado ? "Copia guardada: " + fmt(r.guardado, true) : "Datos actuales: " + fmt(r.generado, true) + " · Este reporte todavía no se ha guardado.";
+  $("repWarn").hidden = !!r.guardado;
+  $("repWarn").textContent = "Antes de guardarlo, confirma que todos los teléfonos digan “Todo subido”. El reporte sólo incluye lo que ya llegó al servidor.";
+  const rows = (id, list) => $(id).replaceChildren(...list.map(v => { const tr = el("tr"); tr.append(...v.map(x => el("td", String(x)))); return tr; }));
+  rows("repSummary", Reportes.summary(r));
+  rows("repPeople", r.personas.map(p => [p.clave, p.etapa, p.lecturas, fmt(p.primera, true), fmt(p.ultima, true)]));
+  const names = Object.fromEntries(r.etapas.map(e => [e.id, e.estado])), open = [...r.anteriores, ...r.picks].filter(p => !isDone(p));
+  rows("repOpen", open.map(p => [p.folio, r.practica ? "Práctica" : p.dia, names[stateOf(p)]]));
+  $("repNoOpen").hidden = open.length > 0;
+}
+async function saveReport() {
+  const r = report, p = practice; if (!r || r.guardado) return;
+  $("repSave").disabled = true; $("repMsg").textContent = "Guardando…";
+  try {
+    const id = await rpc("guardar_reporte", { p_dia: p ? null : r.dia, p_practica: p });
+    if (p !== practice) return;
+    $("repMsg").textContent = "Se guardó el reporte."; loadReports();
+    await openReport(id, "ver");
+  } catch (e) {
+    $("repMsg").textContent = e && e.code === "P0001" ? why(e) : "No se pudo confirmar si se guardó. Revisa Reportes guardados antes de intentarlo otra vez.";
+    loadReports(); renderReport();
+  }
+}
+async function openReport(id, act) {
+  const req = act === "ver" ? ++repReq : 0, p = practice;
+  try {
+    const r = await rpc("leer_reporte", { p_id: Number(id) });
+    if (act === "excel") { Reportes.download(r); return; }
+    if (req !== repReq || p !== practice) return;
+    report = r; repDay = r.practica ? "" : r.dia; renderReport(); $("repTitle").scrollIntoView({ block: "center" });
+  } catch (e) { $("repMsg").textContent = why(e); }
 }
 
 // ------------------------------------------------------------ Usuarios
@@ -600,7 +685,20 @@ $("dayInput").onchange = e => { day = e.target.value === today ? "" : e.target.v
 $("flow").onclick = e => { const b = e.target.closest("[data-stage]"); if (b) { filter = filter === b.dataset.stage ? "" : b.dataset.stage; renderBoard(); } };
 $("search").oninput = renderBoard;
 $("clearFilter").onclick = () => { filter = ""; $("search").value = ""; renderBoard(); };
-$("exportBtn").onclick = exportCsv;
+$("exportBtn").onclick = boardExcel;
+$("lateBtn").onclick = () => { filter = filter === "tarde" ? "" : "tarde"; renderBoard(); };
+$("goalBtn").onclick = () => {
+  const m = board && board.meta;
+  $("goalTotal").value = m ? m.total : ""; $("goalTime").value = m ? m.limite : ""; $("goalAlert").value = m ? m.alerta_min : ALERT_MIN;
+  $("goalMsg").textContent = ""; $("goalDialog").showModal();
+};
+$("goalForm").onsubmit = e => { e.preventDefault(); saveGoal(); };
+$("repDay").onchange = e => { repDay = e.target.value; report = null; $("repMsg").textContent = ""; renderReport(); loadReport(); };
+$("repSave").onclick = saveReport;
+$("repExcel").onclick = () => { if (report) Reportes.download(report); };
+$("repPrint").onclick = () => window.print();
+$("repLive").onclick = () => { report = null; renderReport(); loadReport(); };
+$("repList").onclick = e => { const b = e.target.closest("[data-rep]"); if (b) openReport(b.dataset.rep, b.dataset.act); };
 function openFix(kind, id, label) {
   fixing = { kind, id };
   $("fixTitle").textContent = kind === "fix" ? "Corregir lectura" : "Descartar lectura";

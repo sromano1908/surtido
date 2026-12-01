@@ -118,3 +118,23 @@ button{touch-action:manipulation}
   .modeband .mode{padding-block:6px}
 }
 @media(prefers-reduced-motion:no-preference){.result{transition:background-color .15s}}
+
+/* Meta, alertas y reportes */
+.goal{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding:16px;border-radius:12px;background:var(--soft)}
+.goal>div{min-width:0;flex:1 1 260px}
+.goal strong{font:700 24px/1.15 var(--display)}
+.goal.a-tiempo,.goal.completo{background:var(--good-bg);color:var(--good)}
+.goal.atrasado,.goal.vencida{background:var(--bad-bg);color:var(--bad)}
+.stage.late:not([aria-pressed="true"]){background:var(--bad-bg);color:var(--bad)}
+.stage.late:not([aria-pressed="true"]) small{color:inherit}
+tr.late td{background:var(--bad-bg)}
+#repBody{display:grid;gap:14px}
+#repBody>*{min-width:0}
+@media print{
+  :root,:root:not([data-theme="light"]),:root[data-theme="dark"]{--bg:#fff;--surface:#fff;--fg:#000;--muted:#333;--line:#aaa;color-scheme:light}
+  header,.modeband,.noprint,#notice,#update,#repWarn{display:none!important}
+  main{padding:0}
+  .scroll{overflow:visible}
+  th,td{white-space:normal;padding:5px 8px;font-size:12px}
+  tr{break-inside:avoid}
+}
