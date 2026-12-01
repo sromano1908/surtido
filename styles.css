@@ -138,3 +138,11 @@ tr.late td{background:var(--bad-bg)}
   th,td{white-space:normal;padding:5px 8px;font-size:12px}
   tr{break-inside:avoid}
 }
+
+/* Ayuda */
+.help{display:grid;gap:14px;max-width:820px}
+.help>*{min-width:0}
+.help h3{font:700 22px/1.15 var(--display);margin:8px 0 0}
+.help ol,.help ul{list-style:revert;margin:0;padding-left:22px;display:grid;gap:8px}
+table.wrap td{white-space:normal;min-width:88px}
+table.wrap td:first-child{min-width:0}

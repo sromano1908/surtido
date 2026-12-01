@@ -24,6 +24,35 @@ function pace(picks, meta, now) {
 }
 const waited = (p, now) => isDone(p) || stateOf(p) === "pendiente" ? 0 : (now - Date.parse(p.lecturas[stateOf(p)].t)) / 60000;
 
+const HELP = [
+  [ "Resumen", "Picks abiertos en el día", "Picks cuya primera lectura válida fue ese día, aunque después se hayan cerrado. En Práctica incluye todas las pruebas." ],
+  [ "Resumen", "Cerrados", "De esos picks, los que ya completaron todas sus etapas. Hoy la última es Empacado." ],
+  [ "Resumen", "Pendientes de cerrar", "De esos picks, los que todavía no completan todas sus etapas." ],
+  [ "Resumen", "Meta de picks y Hora de colecta", "Lo último que guardó el supervisor. Sólo se puede guardar una hora de colecta al día." ],
+  [ "Resumen", "Sin escanear según la meta", "La meta menos los picks abiertos ese día. Dice cuántos faltan, pero no cuáles." ],
+  [ "Resumen", "Escaneados de más según la meta", "Picks abiertos que pasan de la meta. Revisa si el total es correcto." ],
+  [ "Resumen", "Cerrados antes de la colecta", "Picks cerrados antes de esa hora o justo a tiempo. No sirve si hay varias colectas. En Práctica no se calcula." ],
+  [ "Resumen", "Minutos entre etapas", "Tiempo entre la primera y la última etapa. Hoy va de Almacén a Empacado. No cuenta lecturas con hora por revisar ni picks que empacado escaneó antes que almacén." ],
+  [ "Resumen", "Promedio, mediana y máximo", "El promedio reparte el tiempo entre todos los picks. La mediana es el valor de en medio. El máximo es el tiempo más largo." ],
+  [ "Resumen", "Picks con tiempo medido", "Picks usados para calcular los minutos entre etapas." ],
+  [ "Resumen", "Lecturas con hora por revisar", "Lecturas hechas con una hora que parecía incorrecta o subidas más de 72 horas después. Para ellas se usa la hora en que se subieron." ],
+  [ "Resumen", "Correcciones, Descartes y Por revisar", "Total de cambios y de lecturas por revisar. “Sin dato” significa que ese valor no se calculó." ],
+  [ "Picks", "Qué incluye", "Picks que se abrieron ese día. Su estado es el que tenían al crear el reporte." ],
+  [ "Picks", "Folio", "Código del pick. Los separadores aparecen como guiones: WH/PICK/1 se muestra como WH-PICK-1." ],
+  [ "Picks", "Estado y ¿Cerrado?", "Última etapa registrada y si ya completó todas sus etapas." ],
+  [ "Picks", "Nombre de cada etapa", "Hora que usa el reporte. Normalmente es la del teléfono; si parecía incorrecta, es la hora en que se subió." ],
+  [ "Picks", "Persona, teléfono y subida", "Cuenta que escaneó, hora del teléfono y hora en que la lectura llegó a Supabase." ],
+  [ "Picks", "Revisar hora", "“Sí” indica que la hora del teléfono parecía incorrecta o que la lectura se subió más de 72 horas después." ],
+  [ "De otros días", "Qué incluye", "Picks de días anteriores que se cerraron ese día. En el reporte de hoy también aparecen los que siguen abiertos." ],
+  [ "Personas", "Qué incluye", "Lecturas válidas hechas ese día por cada cuenta. Si varias personas comparten una cuenta, no se sabe quién escaneó. No la uses por sí sola para evaluar a alguien." ],
+  [ "Cambios", "Corrección", "Se anuló una lectura que ya se había contado. También aparece cuando quien escaneó la deshizo." ],
+  [ "Cambios", "Descarte", "Se descartó una lectura en espera o rechazada. También aparece cuando quien escaneó deshizo una lectura en espera." ],
+  [ "Por revisar", "no lo ha entregado", "Empacado lo escaneó y la lectura de almacén todavía no ha llegado. El pick no está cerrado. Esta hoja sólo tiene datos en el reporte de hoy; en Práctica incluye todas las pruebas." ],
+  [ "Todas", "Intentos duplicados", "No se cuentan ni aparecen en este archivo. Si llegaron a subirse, quedan guardados en Supabase." ],
+  [ "Todas", "Lecturas sin subir", "No aparecen. Antes de descargar el archivo, todos los teléfonos deben decir “Todo subido”." ],
+  [ "Todas", "Horas", "Todas usan la hora de Ciudad de México." ],
+  [ "Todas", "Generado y Guardado", "Generado es la hora de los datos. Si dice “No guardado”, el archivo no viene de una copia fija." ]
+];
 const title = r => r.practica ? "Práctica" : r.dia;
 const n = v => v === null || v === undefined ? null : Number(v);
 function summary(r) {
@@ -59,7 +88,8 @@ function sheets(r) {
     { name: "De otros días", widths: w, rows: pickRows(r.anteriores) },
     { name: "Personas", widths: [22, 18, 14, 21, 21], rows: [["Persona", "Etapa", "Lecturas", "Primera", "Última"], ...r.personas.map(p => [p.clave, p.etapa, n(p.lecturas), D(p.primera), D(p.ultima)])] },
     { name: "Cambios", widths: [14, 21, 22, 18, 16, 16, 50], rows: [["Tipo", "Hora", "Folio", "Etapa", "Escaneó", "Hizo el cambio", "Motivo"], ...r.cambios.map(c => [c.tipo, D(c.t), c.folio, c.etapa, c.escaneo, c.corrigio, c.motivo])] },
-    { name: "Por revisar", widths: [22, 18, 16, 21, 14, 50], rows: [["Folio", "Etapa", "Escaneó", "Hora del teléfono", "Revisar hora", "Situación"], ...r.revisar.map(c => [c.folio, c.etapa, c.quien, D(c.t), c.dudosa ? "Sí" : "No", c.mensaje])] }
+    { name: "Por revisar", widths: [22, 18, 16, 21, 14, 50], rows: [["Folio", "Etapa", "Escaneó", "Hora del teléfono", "Revisar hora", "Situación"], ...r.revisar.map(c => [c.folio, c.etapa, c.quien, D(c.t), c.dudosa ? "Sí" : "No", c.mensaje])] },
+    { name: "Explicación", widths: [16, 36, 110], rows: [["Hoja", "Dato", "Qué significa"], ...HELP] }
   ];
 }
 function download(r) {

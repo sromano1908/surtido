@@ -12,6 +12,7 @@ const TAGS = { aplicada: ["Subida", "ok"], duplicada: ["Ya estaba", "wait"], esp
 const isWaiting = m => / no lo ha entregado/.test(m || ""); // Mensaje del servidor cuando falta la etapa anterior.
 const ALERT_MIN = 15; // Se usa mientras no haya una meta guardada.
 const { finalOf, isDone, stateOf, pace, waited } = Reportes;
+const OLD_MS = 5 * 60 * 1000, BACKUP_MS = 24 * 60 * 60 * 1000;
 const BOARD_MS = 10000, RETRY_MS = 15000, PROFILE_MS = 10 * 60 * 1000;
 
 const store = (kind, k, v) => { try { const s = window[kind]; return v === undefined ? s.getItem(k) : v === null ? s.removeItem(k) : s.setItem(k, v); } catch { return null; } };
@@ -77,8 +78,8 @@ function makeClient() {
 const isFloor = () => !!me && FLOOR.includes(me.rol);
 function allowed() {
   if (phase !== "app" || !me) return [];
-  if (isFloor()) return me.etapa ? ["escanear"] : [];
-  return me.rol === "admin" ? ["tablero", "reportes", "usuarios"] : me.rol === "supervisor" ? ["tablero", "reportes"] : [];
+  if (isFloor()) return me.etapa ? ["escanear", "reportes", "ayuda"] : ["reportes", "ayuda"];
+  return me.rol === "admin" ? ["tablero", "reportes", "usuarios", "ayuda"] : me.rol === "supervisor" ? ["tablero", "reportes", "ayuda"] : [];
 }
 // Recargar borra de la memoria la sesión y la clave del PIN. Lo guardado en el teléfono sigue ahí.
 async function restart(msg) {
@@ -116,7 +117,7 @@ async function enter(profile, fresh) {
   recs = new Map(mine.map(r => [r.id, r]));
   seq = mine.reduce((m, r) => Math.max(m, r.seq), 0);
   phase = "app"; showStage();
-  if (!allowed().length) notice("Tu etapa todavía no está habilitada.");
+  if (isFloor() && !me.etapa) notice("Tu etapa todavía no está habilitada.");
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(renderAccount, () => {});
   route(); renderScan(); sync();
   if (!fresh) refreshProfile();
@@ -133,7 +134,7 @@ async function refreshProfile() {
     if (p.id !== uid) return;
     const changed = JSON.stringify(p) !== JSON.stringify(me);
     checked = Date.now(); me = p; await Local.setProfile(p);
-    if (changed) { stopCam(); showStage(); notice(allowed().length ? "" : "Tu etapa todavía no está habilitada."); route(); }
+    if (changed) { stopCam(); showStage(); notice(isFloor() && !me.etapa ? "Tu etapa todavía no está habilitada." : ""); route(); }
   } catch { /* Se revisará otra vez cuando haya conexión. */ }
 }
 
@@ -141,7 +142,7 @@ async function refreshProfile() {
 const view = () => { const ok = allowed(), h = location.hash.slice(1); return ok.includes(h) ? h : ok[0] || ""; };
 function route() {
   const ok = allowed(), v = phase === "app" ? view() : phase;
-  for (const x of ["entrar", "crear", "pin", "escanear", "tablero", "reportes", "usuarios"]) $("v-" + x).hidden = x !== v;
+  for (const x of ["entrar", "crear", "pin", "escanear", "tablero", "reportes", "usuarios", "ayuda"]) $("v-" + x).hidden = x !== v;
   $("nav").hidden = ok.length < 2; $("accountBtn").hidden = phase !== "app";
   $("accountBtn").textContent = me ? me.clave : "";
   $("modeBand").hidden = !["escanear", "tablero", "reportes"].includes(v);
@@ -152,7 +153,7 @@ function route() {
   if (v !== "escanear") stopCam();
   renderMode(); renderChip();
   if (v === "tablero") { renderBoard(); loadBoard(); }
-  if (v === "reportes") { renderReport(); loadReport(); loadReports(); }
+  if (v === "reportes") { renderReport(); loadReport(); loadReports(); loadBackupInfo(); }
   if (v === "usuarios") loadUsers();
   if (v === "escanear") focusScan();
   if (v === "pin") $("pin").focus();
@@ -346,6 +347,9 @@ function renderChip() {
   c.hidden = phase !== "app" || !isFloor();
   c.className = "chip" + (net === "login" || net === "permiso" || net === "error" ? " bad" : n ? " wait" : "");
   c.textContent = n ? (syncing ? "Subiendo: " + n : n + " por subir") : net === "login" ? "Vuelve a entrar" : "Todo subido";
+  const old = n ? Date.parse(pending()[0].leida) : 0;
+  $("pendingWarn").hidden = !n || Date.now() - old < OLD_MS;
+  $("pendingWarn").textContent = n ? (n === 1 ? "Hay 1 lectura" : "Hay " + n + " lecturas") + " sin subir. La primera es de las " + fmt(old) + " Conecta este teléfono a internet y deja la app abierta. No borres la app ni los datos de Chrome." : "";
   renderAccount();
 }
 function renderScan() {
@@ -540,10 +544,44 @@ async function resetPractice() {
 }
 
 // ------------------------------------------------------------ Reportes
+async function online() {
+  const s = await session();
+  if (s === "login") throw { code: "P0001", message: "Tu sesión terminó. Toca tu clave y vuelve a entrar" };
+  if (s !== "ok") throw { code: "P0001", message: "Necesitas internet para ver o descargar reportes" };
+}
+async function loadBackupInfo() {
+  $("backupBox").hidden = !me || me.rol !== "admin";
+  if ($("backupBox").hidden) return;
+  try {
+    const x = await rpc("ultimo_respaldo"), old = !x || Date.now() - Date.parse(x.en) > BACKUP_MS;
+    $("backupBox").className = "goal noprint" + (old ? " atrasado" : " a-tiempo");
+    $("backupText").textContent = (x ? "Último respaldo generado: " + fmt(x.en, true) + " · " + x.quien + ". " : "Todavía no se ha generado un respaldo. ")
+      + "Incluye Práctica y Operación, pero no contraseñas. Contiene correos: guárdalo en un lugar privado, fuera de esta computadora.";
+  } catch (e) { $("backupText").textContent = why(e); }
+}
+async function backup() {
+  $("backupBtn").disabled = true; $("backupText").textContent = "Preparando el respaldo…";
+  try {
+    await online();
+    const { data, error } = await limit(sb.rpc("respaldo"), 60000);
+    if (error) throw error;
+    // Revisa que no falten registros antes de descargarlo.
+    const keys = Object.keys((data && data.conteos) || {});
+    if (!data || data.tipo !== "respaldo-control-surtido" || keys.length !== 9 || keys.some(k => !Array.isArray(data.tablas[k]) || data.tablas[k].length !== data.conteos[k])) throw { code: "P0001", message: "El respaldo llegó incompleto. No se descargó. Inténtalo otra vez" };
+    const a = el("a"), url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+    a.href = url; a.download = "respaldo-surtido-" + new Date(data.generado).toLocaleString("sv-SE", { timeZone: TZ }).replace(" ", "-").replace(/:/g, "") + ".json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    await loadBackupInfo();
+    $("repMsg").textContent = "Se preparó la descarga con " + data.conteos.picks + " picks y " + data.conteos.recepciones + " registros recibidos. Comprueba que el archivo se haya guardado y cópialo a otro lugar seguro.";
+  } catch (e) { await loadBackupInfo(); $("repMsg").textContent = why(e); }
+  $("backupBtn").disabled = false;
+}
 async function loadReport() {
   if (view() !== "reportes" || (report && report.guardado)) return;
   const req = ++repReq;
   try {
+    await online();
+    if (req !== repReq) return;
     const r = await rpc("reporte", { p_dia: practice ? null : repDay || null, p_practica: practice });
     if (req !== repReq) return;
     report = r; $("repMsg").textContent = ""; renderReport();
@@ -565,13 +603,14 @@ async function loadReports() {
 function renderReport() {
   const r = report, ready = !!r;
   $("repBody").hidden = !ready; $("repExcel").disabled = $("repPrint").disabled = !ready;
-  $("repSave").disabled = !ready || !!r.guardado; $("repLive").hidden = !ready || !r.guardado;
+  $("repSave").hidden = isFloor(); $("repSave").disabled = !ready || !!r.guardado; $("repLive").hidden = !ready || !r.guardado;
   if (!ready) { $("repDay").value = repDay; return; }
   $("repDay").value = r.dia;
   $("repTitle").textContent = r.practica ? "Reporte de Práctica" : "Reporte del " + r.dia;
   $("repInfo").textContent = r.guardado ? "Copia guardada: " + fmt(r.guardado, true) : "Datos actuales: " + fmt(r.generado, true) + " · Este reporte todavía no se ha guardado.";
   $("repWarn").hidden = !!r.guardado;
-  $("repWarn").textContent = "Antes de guardarlo, confirma que todos los teléfonos digan “Todo subido”. El reporte sólo incluye lo que ya llegó al servidor.";
+  const left = pending().length;
+  $("repWarn").textContent = (left ? "Este teléfono tiene " + left + (left === 1 ? " lectura sin subir que no aparece aquí. " : " lecturas sin subir que no aparecen aquí. ") : "") + "Antes de guardarlo o descargarlo, confirma que todos los teléfonos digan “Todo subido”. El reporte sólo incluye lo que ya llegó al servidor.";
   const rows = (id, list) => $(id).replaceChildren(...list.map(v => { const tr = el("tr"); tr.append(...v.map(x => el("td", String(x)))); return tr; }));
   rows("repSummary", Reportes.summary(r));
   rows("repPeople", r.personas.map(p => [p.clave, p.etapa, p.lecturas, fmt(p.primera, true), fmt(p.ultima, true)]));
@@ -741,6 +780,8 @@ $("goalForm").onsubmit = e => { e.preventDefault(); saveGoal(); };
 $("repDay").onchange = e => { repDay = e.target.value; report = null; $("repMsg").textContent = ""; renderReport(); loadReport(); };
 $("repSave").onclick = saveReport;
 $("repExcel").onclick = () => { if (report) Reportes.download(report); };
+$("backupBtn").onclick = backup;
+$("helpPrint").onclick = () => window.print();
 $("repPrint").onclick = () => window.print();
 $("repLive").onclick = () => { report = null; renderReport(); loadReport(); };
 $("repList").onclick = e => { const b = e.target.closest("[data-rep]"); if (b) openReport(b.dataset.rep, b.dataset.act); };

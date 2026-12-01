@@ -1,7 +1,7 @@
 "use strict";
 // Guarda sólo los archivos de la app para abrirla sin señal. Nunca guarda datos de Supabase.
 // Cambia VERSION cada vez que publiques cambios en la carpeta web.
-const VERSION = "6";
+const VERSION = "7";
 const PREFIX = "surtido-app-", CACHE = PREFIX + VERSION;
 // No agregues "index.html": Cloudflare Pages lo redirige a "./", y Chrome no acepta una copia
 // redirigida para abrir la página.

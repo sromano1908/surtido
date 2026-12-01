@@ -17,7 +17,7 @@
   <h1>Surtido y Empaque</h1>
   <button id="syncChip" class="chip" type="button" hidden></button>
   <button id="accountBtn" type="button" hidden></button>
-  <nav id="nav" aria-label="Vistas" hidden><a href="#tablero">Tablero</a><a href="#reportes">Reportes</a><a href="#usuarios">Usuarios</a></nav>
+  <nav id="nav" aria-label="Vistas" hidden><a href="#escanear">Escanear</a><a href="#tablero">Tablero</a><a href="#reportes">Reportes</a><a href="#usuarios">Usuarios</a><a href="#ayuda">Ayuda</a></nav>
 </div></header>
 <div id="modeBand" class="modeband" hidden><div class="gutter mode">
   <strong id="modeText"></strong>
@@ -63,6 +63,7 @@
   </section>
 
   <section id="v-escanear" hidden>
+    <p id="pendingWarn" class="notice" role="status" hidden></p>
     <div><h2 id="stageName"></h2><p id="stageHelp" class="muted"></p></div>
     <div id="result" class="result" role="status" aria-live="assertive"><strong>Listo para escanear</strong><span>Escanea el primer pick.</span></div>
     <div id="cam" class="cam" hidden>
@@ -133,11 +134,71 @@
       <div class="scroll"><table><thead><tr><th>Folio</th><th>Día</th><th>Estado</th></tr></thead><tbody id="repOpen"></tbody></table></div>
       <p id="repNoOpen" class="muted">No hay picks pendientes de cerrar.</p>
     </div>
+    <div id="backupBox" class="goal noprint" hidden>
+      <div><strong>Respaldo completo</strong><p id="backupText"></p></div>
+      <button id="backupBtn" type="button">Descargar respaldo</button>
+    </div>
     <div class="noprint">
       <h2>Reportes guardados</h2>
-      <p class="muted">Cada reporte es una copia fija. Si llegan más lecturas, guarda otra versión; las anteriores se conservan.</p>
+      <p class="muted">Cada reporte es una copia fija. Si llegan más lecturas, el supervisor puede guardar otra versión; las anteriores se conservan.</p>
       <div class="scroll"><table><thead><tr><th>Día</th><th>Guardado</th><th>Por</th><th>Cerrados</th><th>Pendientes</th><th></th></tr></thead><tbody id="repList"></tbody></table></div>
       <p id="repEmpty" class="muted" hidden>Todavía no hay reportes guardados.</p>
+    </div>
+  </section>
+
+  <section id="v-ayuda" hidden>
+    <div class="row"><h2>Cómo usar la app</h2><button id="helpPrint" class="noprint" type="button">Imprimir o PDF</button></div>
+    <div class="help">
+      <h3>Pasos</h3>
+      <ol>
+        <li><strong>Entra con tu propia cuenta</strong> y crea tu PIN. No los compartas. Revisa que arriba aparezca tu clave.</li>
+        <li><strong>Almacén y empacado deben usar el mismo modo:</strong> Práctica u Operación. Si usan modos distintos, la app no une sus lecturas.</li>
+        <li><strong>Almacén</strong> escanea el pick cuando lo entrega.</li>
+        <li><strong>Empacado</strong> escanea el mismo pick cuando lo recibe.</li>
+        <li>Antes de terminar el turno, revisa que arriba diga <strong>Todo subido</strong>.</li>
+      </ol>
+      <h3>Qué significa cada mensaje</h3>
+      <div class="scroll"><table class="wrap">
+        <thead><tr><th>Color</th><th>Mensaje</th><th>Qué hacer</th></tr></thead>
+        <tbody>
+        <tr><td>Verde</td><td>Abierto: entregado por almacén</td><td>Almacén ya lo registró. Entrégalo a empacado.</td></tr>
+        <tr><td>Verde</td><td>Cerrado: recibido por empacado</td><td>Empacado ya lo recibió. No hay que volver a escanearlo.</td></tr>
+        <tr><td>Verde</td><td>Ya lo entregaron</td><td>Almacén ya lo escaneó y el pick se cerró solo.</td></tr>
+        <tr><td>Amarillo</td><td>Guardado en el teléfono. Falta subir</td><td>La lectura se guardó. Conecta el teléfono a internet y deja la app abierta.</td></tr>
+        <tr><td>Amarillo</td><td>Ya estaba registrado</td><td>No se contó otra vez. No hay que hacer nada.</td></tr>
+        <tr><td>Amarillo</td><td>Ya la escaneaste y falta subirla</td><td>No se guardó otra lectura. Conecta el teléfono a internet.</td></tr>
+        <tr><td>Rojo</td><td>Almacén no lo ha entregado</td><td>Avisa a almacén. Cuando lo escanee y se suba la lectura, el pick se cerrará solo.</td></tr>
+        <tr><td>Rojo</td><td>Ese código no parece un pick</td><td>No se guardó. Escanea el código del pick, no el del producto ni el de la guía.</td></tr>
+        <tr><td>Rojo</td><td>No se guardó</td><td>No sigas escaneando. Revisa el espacio libre del teléfono y avisa al supervisor.</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Si no hay internet</h3>
+      <ul>
+        <li>Puedes seguir escaneando si ya entraste a la app en las últimas 12 horas.</li>
+        <li>Las lecturas quedan en ese teléfono hasta que se suben. Todavía no aparecen en el tablero, el Excel ni el respaldo.</li>
+        <li><strong>No borres la app ni los datos de Chrome, no restablezcas el teléfono y no uses modo incógnito.</strong> Podrías perder las lecturas que no se han subido.</li>
+        <li>La app no puede saber si almacén acaba de entregar un pick. Avisará al subir la lectura.</li>
+      </ul>
+      <h3>Si te equivocas</h3>
+      <ul>
+        <li>Toca <strong>Deshacer última lectura</strong>. Si ya se subió, tienes 10 minutos para hacerlo. Si no puedes, avisa al supervisor.</li>
+        <li>El supervisor puede corregir o descartar una lectura y debe escribir el motivo. El cambio queda registrado.</li>
+      </ul>
+      <h3>Qué ve el supervisor</h3>
+      <ul>
+        <li><strong>Abiertos:</strong> almacén los entregó y empacado todavía no los recibe.</li>
+        <li><strong>Cerrados:</strong> empacado ya los recibió.</li>
+        <li><strong>Pendientes de otros días:</strong> siguen abiertos desde un día anterior.</li>
+        <li><strong>Por revisar:</strong> lecturas rechazadas o que empacado escaneó y almacén no.</li>
+        <li><strong>Atrasados:</strong> llevan abiertos más minutos que el límite de la alerta.</li>
+        <li><strong>Meta y ritmo:</strong> sólo sirven si hay una hora de colecta al día. Si hay varias, no los uses para tomar decisiones.</li>
+      </ul>
+      <h3>Reportes y respaldos</h3>
+      <ul>
+        <li><strong>Descargar Excel:</strong> todas las cuentas activas pueden hacerlo. En Operación descarga el día elegido; en Práctica, todas las pruebas. La hoja Explicación dice qué significa cada dato.</li>
+        <li><strong>Guardar reporte:</strong> el supervisor o administrador guarda una copia fija. Antes, todos los teléfonos deben decir <strong>Todo subido</strong>.</li>
+        <li><strong>Descargar respaldo:</strong> sólo puede hacerlo el administrador. Guárdalo en un lugar privado, fuera de la computadora. El Excel no reemplaza el respaldo.</li>
+      </ul>
     </div>
   </section>
 
