@@ -1,14 +1,14 @@
 {
   "id": "./",
-  "name": "Control de Surtido y Empaque",
+  "name": "Surtido y Empaque Stovmex",
   "short_name": "Surtido",
-  "description": "Escaneo de picks en almacén y empacado, con o sin señal.",
+  "description": "App interna de Stovmex: escaneo de picks en almacén y empacado, con o sin señal.",
   "lang": "es-MX",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#eef3f3",
-  "theme_color": "#0a5a69",
+  "background_color": "#f4f6f9",
+  "theme_color": "#212b33",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

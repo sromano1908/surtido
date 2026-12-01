@@ -1,12 +1,12 @@
 "use strict";
 // Guarda sólo los archivos de la app para abrirla sin señal. Nunca guarda datos de Supabase.
 // Cambia VERSION cada vez que publiques cambios en la carpeta web.
-const VERSION = "7";
+const VERSION = "8";
 const PREFIX = "surtido-app-", CACHE = PREFIX + VERSION;
 // No agregues "index.html": Cloudflare Pages lo redirige a "./", y Chrome no acepta una copia
 // redirigida para abrir la página.
 const FILES = ["./", "styles.css", "config.js", "local.js", "camara.js", "excel.js", "reportes.js", "app.js", "manifest.webmanifest",
-  "vendor/supabase-2.45.4.js", "icons/icon-192.png", "icons/icon-512.png"];
+  "vendor/supabase-2.45.4.js", "icons/icon-192.png", "icons/icon-512.png", "icons/logo-oscuro.svg", "icons/logo-claro.svg"];
 const URLS = new Set(FILES.map(f => new URL(f, self.registration.scope).href));
 
 // Si falla la descarga de un archivo, no se instala: sigue funcionando la versión anterior completa.

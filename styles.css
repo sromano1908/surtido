@@ -1,21 +1,21 @@
 /* Layout: barra fija con vistas; escaneo a pantalla completa con resultado gigante; tablero con el flujo de izquierda a derecha. */
 :root{
-  --bg:#eef3f3;--surface:#ffffff;--fg:#12282c;--muted:#526a6f;--line:#cfdcdd;
-  --accent:#0a5a69;--on-accent:#ffffff;--soft:#dcebec;
+  --brand:#212b33;--bg:#f4f6f9;--surface:#ffffff;--fg:#212b33;--muted:#52616d;--line:#ccd3dd;
+  --accent:#0162bb;--on-accent:#ffffff;--soft:#e1eefb;
   --good:#17693f;--good-bg:#d8f0e2;--warn:#7d4f00;--warn-bg:#ffebc2;--bad:#a3261d;--bad-bg:#fde0dc;
   --display:"Roboto Condensed",sans-serif-condensed,"Arial Narrow",sans-serif;--body:system-ui,Roboto,sans-serif;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#0e1a1d;--surface:#17272b;--fg:#e6f0f1;--muted:#9db3b7;--line:#30464b;
-  --accent:#6cc5d3;--on-accent:#06262c;--soft:#203a40;
+  --bg:#151c22;--surface:#212b33;--fg:#f2f5f8;--muted:#adb9c4;--line:#40505d;
+  --accent:#6bbcff;--on-accent:#0b1a26;--soft:#2c3d4c;
   --good:#8ce0b0;--good-bg:#143c29;--warn:#ffcf70;--warn-bg:#453310;--bad:#ffaaa1;--bad-bg:#4b1f1b;color-scheme:dark}}
 :root[data-theme="dark"]{
-  --bg:#0e1a1d;--surface:#17272b;--fg:#e6f0f1;--muted:#9db3b7;--line:#30464b;
-  --accent:#6cc5d3;--on-accent:#06262c;--soft:#203a40;
+  --bg:#151c22;--surface:#212b33;--fg:#f2f5f8;--muted:#adb9c4;--line:#40505d;
+  --accent:#6bbcff;--on-accent:#0b1a26;--soft:#2c3d4c;
   --good:#8ce0b0;--good-bg:#143c29;--warn:#ffcf70;--warn-bg:#453310;--bad:#ffaaa1;--bad-bg:#4b1f1b;color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font:16px/1.45 var(--body)}
-body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--surface);z-index:10}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--brand);z-index:10}
 .gutter{max-width:1120px;margin-inline:auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 header{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--surface);border-bottom:1px solid var(--line)}
 .bar{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between;padding-block:10px}
@@ -137,6 +137,22 @@ tr.late td{background:var(--bad-bg)}
   .scroll{overflow:visible}
   th,td{white-space:normal;padding:5px 8px;font-size:12px}
   tr{break-inside:avoid}
+}
+
+/* Marca: el logo es el archivo oficial. La imagen ya incluye el área de protección (1X) del manual.
+   Con 143 px de ancho, 1X mide 16 px: el logo queda alineado con el margen de la página. */
+.brand{background:var(--brand);color:#fff;padding-top:env(safe-area-inset-top,0px)}
+.brandrow{display:flex;align-items:center;justify-content:space-between}
+.logo{display:block;flex:none;width:143px;height:auto;margin-left:-16px}
+.logo-print{display:none}
+.brand p{display:grid;text-align:right;line-height:1.25;font-size:15px}
+.brand span{font-size:12px;color:#c9d2db}
+@media(min-width:721px){.logo{width:179px;margin-left:-20px}}
+@media print{
+  .brand{background:none;color:#212b33;padding:0}
+  .brand span{color:#333}
+  .brand .logo{display:none}
+  .brand .logo-print{display:block;width:215px;margin-left:0}
 }
 
 /* Ayuda */
