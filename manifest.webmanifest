@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Control de Surtido y Empaque",
   "short_name": "Surtido",
-  "description": "Escaneo de picks en almacén e inventarios, con o sin señal.",
+  "description": "Escaneo de picks en almacén y empacado, con o sin señal.",
   "lang": "es-MX",
   "start_url": "./",
   "scope": "./",

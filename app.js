@@ -3,8 +3,8 @@
 const $ = id => document.getElementById(id);
 const TZ = "America/Mexico_City";
 const FLOOR = ["almacen", "inventarios", "surtido", "recepcion", "tarima"];
-const ROLES = [["almacen", "Almacén"], ["inventarios", "Inventarios"], ["supervisor", "Supervisor"], ["admin", "Administrador"],
-  ["surtido", "Surtido (después)"], ["recepcion", "Empaque (después)"], ["tarima", "Tarima (después)"]];
+const ROLES = [["almacen", "Almacén"], ["inventarios", "Empacado"], ["supervisor", "Supervisor"], ["admin", "Administrador"],
+  ["surtido", "Surtido (después)"], ["recepcion", "Empaque terminado (después)"], ["tarima", "Tarima (después)"]];
 const PICK = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[0-9]+$/; // La misma regla que usa el servidor.
 const FINAL = ["aplicada", "duplicada", "espera", "rechazada", "descartada"];
 const TAGS = { aplicada: ["Subida", "ok"], duplicada: ["Ya estaba", "wait"], espera: ["No entregado", "bad"],
