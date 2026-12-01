@@ -7,8 +7,9 @@ const ROLES = [["almacen", "Almacén"], ["inventarios", "Inventarios"], ["superv
   ["surtido", "Surtido (después)"], ["recepcion", "Empaque (después)"], ["tarima", "Tarima (después)"]];
 const PICK = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[0-9]+$/; // La misma regla que usa el servidor.
 const FINAL = ["aplicada", "duplicada", "espera", "rechazada", "descartada"];
-const TAGS = { aplicada: ["Subida", "ok"], duplicada: ["Ya estaba", "wait"], espera: ["En espera", "wait"],
+const TAGS = { aplicada: ["Subida", "ok"], duplicada: ["Ya estaba", "wait"], espera: ["No entregado", "bad"],
   rechazada: ["Rechazada", "bad"], descartada: ["Descartada", "bad"], deshecha: ["Deshecha", "wait"] };
+const isWaiting = m => / no lo ha entregado/.test(m || ""); // Mensaje del servidor cuando falta la etapa anterior.
 const ALERT_MIN = 15; // Se usa mientras no haya una meta guardada.
 const { finalOf, isDone, stateOf, pace, waited } = Reportes;
 const BOARD_MS = 10000, RETRY_MS = 15000, PROFILE_MS = 10 * 60 * 1000;
@@ -210,6 +211,12 @@ async function saveScan(j) {
   if (!isPick(code)) { shown = ""; result("err", j.raw.slice(0, 60), "Ese código no parece un pick. No se guardó."); return; }
   const dup = pending().find(r => r.codigo === code && r.etapa === j.me.etapa.id && r.practica === j.practice);
   if (dup) { shown = dup.id; result("dup", code, "Ya la escaneaste y falta subirla. No se contó otra vez."); return; }
+  // Ya está en el servidor, en espera de la entrega. No crea otra; sólo revisa si ya se entregó.
+  const wait = mine().find(r => r.estado === "espera" && r.codigo === code && r.etapa === j.me.etapa.id && r.practica === j.practice);
+  if (wait) {
+    shown = wait.id; result("err", code, "Última revisión: " + wait.mensaje + ". Ya lo escaneaste y no se contó otra vez.");
+    checkWaiting(wait.id); return;
+  }
   const r = { id: crypto.randomUUID(), uid: j.me.id, clave: j.me.clave, codigo: code, etapa: j.me.etapa.id, practica: j.practice,
     leida: new Date().toISOString(), seq: ++seq, local: "pendiente", enviada: false, estado: "", mensaje: "", confirmada: 0 };
   await Local.put(r);
@@ -269,12 +276,44 @@ async function sendOne(id) {
   r = { ...r, local: "subida", estado: x.estado, mensaje: x.mensaje, confirmada: Date.now() };
   await Local.put(r); recs.set(id, r);
   if (x.dudosa) notice("La hora de una lectura quedó marcada para revisión. Activa la hora automática del teléfono.");
+  const missing = isWaiting(x.mensaje) && (x.estado === "espera" || x.estado === "duplicada");
+  if (missing && shown !== id) { feedback("err"); notice(r.codigo + ": " + x.mensaje + "."); }
   if (x.estado === "rechazada" && shown !== id) { feedback("err"); notice(r.codigo + ": " + x.mensaje + ". Avisa al supervisor."); }
   if (shown === id) {
-    const kind = x.estado === "aplicada" ? "ok" : x.estado === "rechazada" || x.estado === "descartada" ? "err" : "dup";
-    result(kind, r.codigo, x.mensaje + ".", kind === "ok");
+    const kind = x.estado === "aplicada" ? "ok" : missing || x.estado === "rechazada" || x.estado === "descartada" ? "err" : "dup";
+    result(kind, r.codigo, x.mensaje + "." + (x.estado === "espera" ? " Pide que lo escaneen. No tienes que volver a escanearlo." : ""), kind === "ok");
   }
   return "ok";
+}
+// Vuelve a enviar el mismo id. Como el servidor ya lo conoce, no crea otra lectura: sólo
+// devuelve el estado actual. Así el teléfono se entera cuando la etapa anterior lo entrega.
+let checking = false;
+async function checkWaiting(only) {
+  if (checking || phase !== "app" || !isFloor() || closing) return;
+  const uid = me.id, list = mine().filter(r => r.estado === "espera" && (!only || r.id === only)).slice(0, 30);
+  if (!list.length) return;
+  checking = true;
+  try {
+    if (await session() !== "ok") return;
+    for (const { id } of list) {
+      if (!me || me.id !== uid || closing) return;
+      await exclusive(async () => {
+        let r = recs.get(id);
+        if (!r || r.estado !== "espera") return;
+        const x = await rpc("subir_lectura", { p_id: r.id, p_codigo: r.codigo, p_etapa: r.etapa, p_practica: r.practica,
+          p_leida_en: r.leida, p_reloj: new Date().toISOString() });
+        if (!x || x.id !== r.id || !FINAL.includes(x.estado) || (x.estado === r.estado && x.mensaje === r.mensaje)) return;
+        const changed = x.estado !== r.estado;
+        r = { ...r, estado: x.estado, mensaje: x.mensaje, confirmada: Date.now() };
+        await Local.put(r); recs.set(id, r);
+        if (!changed) return;
+        const good = x.estado === "aplicada", text = good ? "Ya lo entregaron. " + x.mensaje : x.mensaje;
+        feedback(good ? "ok" : "dup");
+        if (shown === id) result(good ? "ok" : "dup", r.codigo, text + ".", true); else notice(r.codigo + ": " + text + ".");
+      });
+    }
+  } catch { /* Se revisará otra vez cuando haya conexión. */ }
+  finally { checking = false; renderScan(); }
 }
 async function undo() {
   const target = undoable(); if (!target) return;
@@ -312,7 +351,13 @@ function renderChip() {
 function renderScan() {
   renderChip();
   $("undoBtn").disabled = !undoable();
-  const list = mine().filter(r => r.practica === practice).slice(0, 10);
+  // Si un pick se repitió, muestra sólo la lectura principal.
+  const here = mine().filter(r => r.practica === practice), main = new Set(here.filter(r => r.estado !== "duplicada").map(r => r.codigo)), seen = new Set();
+  const list = here.filter(r => {
+    if (r.estado !== "duplicada") return true;
+    if (main.has(r.codigo) || seen.has(r.codigo)) return false;
+    seen.add(r.codigo); return true;
+  }).slice(0, 10);
   $("recent").replaceChildren(...list.map(r => {
     const li = el("li"), [t, cls] = r.local === "pendiente" ? (r.mensaje ? ["No se pudo subir", "bad"] : ["Falta subir", "wait"]) : TAGS[r.estado] || ["Subida", "ok"];
     li.append(el("strong", r.codigo), el("span", fmt(r.leida) + " · " + t, "tag " + cls)); return li;
@@ -720,7 +765,7 @@ for (const t of ["pointerdown", "keydown"]) addEventListener(t, () => { touched 
 addEventListener("online", () => { sync(); loadBoard(); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { stopCam(); return; }
-  tick(); sync(); loadBoard(); if (swReg) swReg.update().catch(() => {});
+  tick(); sync(); checkWaiting(); loadBoard(); if (swReg) swReg.update().catch(() => {});
 });
 async function tick() {
   if (phase !== "app" || closing) return;
@@ -729,7 +774,7 @@ async function tick() {
   if (!document.hidden && Date.now() - checked > PROFILE_MS) { checked = Date.now(); refreshProfile(); }
 }
 setInterval(tick, 30000);
-setInterval(() => { if (!document.hidden) loadBoard(); }, BOARD_MS);
+setInterval(() => { if (!document.hidden) { loadBoard(); checkWaiting(); } }, BOARD_MS);
 setInterval(() => { if (phase === "app" && (pending().length || net === "offline")) sync(); }, RETRY_MS);
 
 // ------------------------------------------------------------ Funcionar sin señal y actualizar
