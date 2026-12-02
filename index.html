@@ -23,6 +23,7 @@
   <h1>Surtido y Empaque</h1>
   <button id="syncChip" class="chip" type="button" hidden></button>
   <button id="accountBtn" type="button" hidden></button>
+  <button type="button" data-install>Instalar app</button>
   <nav id="nav" aria-label="Vistas" hidden><a href="#escanear">Escanear</a><a href="#tablero">Tablero</a><a href="#reportes">Reportes</a><a href="#usuarios">Usuarios</a><a href="#ayuda">Ayuda</a></nav>
 </div></header>
 <div id="modeBand" class="modeband" hidden><div class="gutter mode">
@@ -87,6 +88,7 @@
 
   <section id="v-tablero" hidden>
     <div class="row"><h2 id="boardTitle">Avance</h2><label id="dayWrap">Día <input id="dayInput" type="date"></label></div>
+    <button id="closedDayBtn" class="daily-closed" type="button" aria-pressed="false" disabled><strong id="closedDayText">Cargando cierres…</strong><span>Incluye picks abiertos en días anteriores. Toca para verlos.</span></button>
     <div id="goalBox" class="goal">
       <div><strong id="goalTitle"></strong><p id="goalText"></p></div>
       <button id="goalBtn" type="button">Poner meta</button>
@@ -147,7 +149,7 @@
     <div class="noprint">
       <h2>Reportes guardados</h2>
       <p class="muted">Cada reporte es una copia fija. Si llegan más lecturas, el supervisor puede guardar otra versión; las anteriores se conservan.</p>
-      <div class="scroll"><table><thead><tr><th>Día</th><th>Guardado</th><th>Por</th><th>Cerrados</th><th>Pendientes</th><th></th></tr></thead><tbody id="repList"></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>Día</th><th>Guardado</th><th>Por</th><th>Cerrados de los abiertos ese día</th><th>Pendientes</th><th></th></tr></thead><tbody id="repList"></tbody></table></div>
       <p id="repEmpty" class="muted" hidden>Todavía no hay reportes guardados.</p>
     </div>
   </section>
@@ -236,11 +238,26 @@
   <p id="storageText" class="muted"></p>
   <button id="syncBtn" class="primary" type="button">Subir ahora</button>
   <button id="reloginBtn" type="button" hidden>Volver a entrar para subir</button>
-  <button id="installBtn" type="button" hidden>Instalar en este teléfono</button>
+  <button id="installBtn" type="button" data-install>Instalar app</button>
   <button id="passBtn" type="button">Cambiar contraseña</button>
   <button id="lockBtn" type="button">Bloquear con PIN</button>
   <button id="logoutBtn" type="button">Cerrar sesión</button>
   <button type="button" data-close>Volver</button>
+</div></dialog>
+
+<dialog id="installDialog" aria-labelledby="installTitle"><div class="stack">
+  <h2 id="installTitle">Instalar app</h2>
+  <p id="installStatus" role="status"></p>
+  <button id="installNative" type="button" class="primary" hidden>Instalar en este equipo</button>
+  <div id="installHelp" class="help">
+    <p><strong>Android · Chrome:</strong> abre el menú ⋮ y busca “Instalar app” o “Agregar a la pantalla principal”.</p>
+    <p><strong>iPhone o iPad · Safari:</strong> toca Compartir → “Agregar a pantalla de inicio”. Activa “Abrir como app web” si aparece.</p>
+    <p><strong>Computadora · Chrome o Edge:</strong> busca el icono de instalación junto a la dirección o la opción de instalar en el menú del navegador.</p>
+    <p>Si abriste la liga dentro de WhatsApp, correo u otra app, ábrela en Chrome o Safari. Si ya la instalaste, busca el icono “Surtido” en tu equipo.</p>
+  </div>
+  <p>Antes de abrir el icono Surtido, cierra la pestaña del navegador: sólo se puede usar una ventana a la vez.</p>
+  <p class="notice">Para actualizar, usa “Actualizar” dentro de la app. Conserva las lecturas pendientes: no desinstales ni borres sus datos.</p>
+  <button id="installClose" type="button">Volver</button>
 </div></dialog>
 
 <dialog id="goalDialog"><form id="goalForm">
@@ -275,6 +292,7 @@
 <script src="camara.js"></script>
 <script src="excel.js"></script>
 <script src="reportes.js"></script>
+<script src="instalar.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -176,3 +176,8 @@ tr.late td{background:var(--bad-bg)}
 .help ol,.help ul{list-style:revert;margin:0;padding-left:22px;display:grid;gap:8px}
 table.wrap td{white-space:normal;min-width:88px}
 table.wrap td:first-child{min-width:0}
+
+.daily-closed{display:grid;gap:5px;text-align:left;padding:16px;background:var(--good-bg);color:var(--good)}
+.daily-closed strong{font:700 26px/1.15 var(--display)}
+.daily-closed span{font-size:14px;font-weight:500}
+.daily-closed[aria-pressed="true"]{outline:3px solid var(--good);outline-offset:2px}

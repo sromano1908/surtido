@@ -25,7 +25,7 @@ let recs = new Map(), seq = 0, shown = "", net = "ok"; // net: ok, offline, logi
 let saving = Promise.resolve(), work = Promise.resolve(), syncing = false, again = false;
 let day = "", today = "", board = null, boardReq = 0, filter = "", fixing = null, resetArmed = 0, outArmed = 0;
 let repDay = "", report = null, repReq = 0;
-let audio = null, torch = null, camOn = false, touched = Date.now(), checked = 0, swReg = null, updating = false, installer = null, closing = false;
+let audio = null, torch = null, camOn = false, touched = Date.now(), checked = 0, swReg = null, updating = false, closing = false;
 
 const fmt = (t, full) => new Date(t).toLocaleString("es-MX", { timeZone: TZ, hour: "2-digit", minute: "2-digit", ...(full ? { day: "2-digit", month: "2-digit" } : {}) });
 const canon = v => String(v || "").normalize("NFKC").trim().toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -397,7 +397,6 @@ async function renderAccount() {
   $("syncText").textContent = n ? n + " lecturas por subir. " + NET[net] : net === "login" ? "No hay lecturas por subir. Tu sesión terminó; vuelve a entrar." : "Todo está subido.";
   $("syncBtn").disabled = syncing || !n;
   $("reloginBtn").hidden = net !== "login";
-  $("installBtn").hidden = !installer;
   let safe = false;
   try { safe = await navigator.storage.persisted(); } catch { /* No disponible. */ }
   const off = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
@@ -438,7 +437,7 @@ async function loadBoard() {
     if (s === "offline") throw { code: "offline" };
     const b = await rpc("tablero", { p_dia: day || null, p_practica: practice });
     if (req !== boardReq) return;
-    board = b; today = b.hoy; notice("");
+    board = { ...b, picks: Reportes.boardPicks(b) }; today = b.hoy; notice("");
     $("updated").textContent = "Actualizado: " + fmt(b.ahora);
     renderBoard();
   } catch (e) {
@@ -447,12 +446,12 @@ async function loadBoard() {
     notice(e && (e.code === "42501" || isAuthError(e)) ? why(e) : board ? "No se pudo actualizar el tablero. Lo que ves puede estar atrasado." : "Se necesita internet para ver el tablero.");
   }
 }
-const groupOf = p => p.atrasado ? "atrasado" : stateOf(p);
+const groupOf = p => p.atrasado && !isDone(p) ? "atrasado" : stateOf(p);
 function model() {
   const used = new Set(board.picks.flatMap(p => p.etapas));
   const steps = board.etapas.filter(e => e.activa || used.has(e.id));
   const names = Object.fromEntries(steps.map(e => [e.id, e.estado]));
-  if (board.picks.some(p => p.atrasado)) names.atrasado = "Pendientes de otros días";
+  if (board.picks.some(p => p.atrasado && !isDone(p))) names.atrasado = "Pendientes de otros días";
   return { steps, names };
 }
 const GOAL = { completo: "Meta cumplida", vencida: "Ya pasó la hora de colecta", midiendo: "Midiendo el ritmo", "a-tiempo": "Van a tiempo", atrasado: "Van atrasados" };
@@ -477,6 +476,8 @@ function renderGoal(current, live, now) {
 function renderBoard() {
   $("dayInput").value = day || today; $("exportBtn").disabled = !board || !board.picks.length;
   if (!board) {
+    $("closedDayText").textContent = "Cargando cierres…";
+    $("closedDayBtn").disabled = true;
     $("progressText").textContent = "Cargando…"; $("progress").value = 0;
     for (const id of ["flow", "cols", "rows", "fixes", "review"]) $(id).replaceChildren();
     $("reviewBox").hidden = $("goalBox").hidden = $("lateBtn").hidden = true;
@@ -485,6 +486,14 @@ function renderBoard() {
   }
   const { steps, names } = model(), picks = board.picks, current = picks.filter(p => !p.atrasado), now = Date.parse(board.ahora);
   const live = practice || !day || day === today;
+  const selectedDay = day || today, closedOnDay = p => Reportes.closedOn(p, selectedDay, practice);
+  const hasClosures = practice || Array.isArray(board.cierres_dia);
+  $("closedDayBtn").disabled = !hasClosures;
+  if (!hasClosures && filter === "cerrados_dia") filter = "";
+  $("closedDayBtn").setAttribute("aria-pressed", filter === "cerrados_dia");
+  $("closedDayText").textContent = hasClosures
+    ? (practice ? "Cerrados en Práctica: " : selectedDay === today ? "Cerrados hoy: " : "Cerrados el " + selectedDay + ": ") + picks.filter(closedOnDay).length
+    : "No se pudieron cargar los cierres del día. Vuelve a actualizar.";
   const alertMin = board.meta ? board.meta.alerta_min : ALERT_MIN, isLate = p => live && waited(p, now) > alertMin;
   const late = picks.filter(isLate).length, count = {}, oldest = {}, lateIn = {};
   $("goalBox").hidden = false; renderGoal(current, live, now);
@@ -494,9 +503,9 @@ function renderBoard() {
   }
   const done = current.filter(isDone).length;
   $("progress").max = Math.max(current.length, 1); $("progress").value = done;
-  $("progressText").textContent = current.length ? done + " de " + current.length + " picks cerrados"
-    : live && !practice ? "Todavía no hay picks escaneados hoy" : "No hay picks escaneados";
-  if (filter === "tarde" ? !late : filter && !names[filter]) filter = "";
+  $("progressText").textContent = current.length ? (practice ? "De los picks de Práctica: " : "De los picks abiertos el " + selectedDay + ": ") + done + " de " + current.length + " ya cerrados"
+    : practice ? "No hay picks escaneados en Práctica" : "No se abrieron picks el " + selectedDay + ". Los cierres de ese día aparecen arriba.";
+  if (filter === "tarde" ? !late : filter && filter !== "cerrados_dia" && !names[filter]) filter = "";
   $("lateBtn").hidden = !late; $("lateBtn").setAttribute("aria-pressed", filter === "tarde");
   $("lateBtn").textContent = "Ver " + late + (late === 1 ? " atrasado" : " atrasados");
 
@@ -509,9 +518,9 @@ function renderBoard() {
   }));
   if (focus) { const b = $("flow").querySelector('[data-stage="' + focus + '"]'); if (b) b.focus({ preventScroll: true }); }
 
-  $("cols").replaceChildren(...["Folio", "Día", "Estado", ...steps.map(e => e.nombre)].map(t => el("th", t)));
+  $("cols").replaceChildren(...["Folio", "Apertura", "Estado", ...steps.map(e => e.nombre)].map(t => el("th", t)));
   const q = canon($("search").value);
-  const shown = picks.filter(p => (!filter || (filter === "tarde" ? isLate(p) : groupOf(p) === filter)) && (!q || canon(p.folio).includes(q)));
+  const shown = picks.filter(p => (!filter || (filter === "tarde" ? isLate(p) : filter === "cerrados_dia" ? closedOnDay(p) : groupOf(p) === filter)) && (!q || canon(p.folio).includes(q)));
   $("rows").replaceChildren(...shown.map(p => {
     const tr = el("tr", undefined, isLate(p) ? "late" : ""), st = el("td"), s = stateOf(p);
     st.append(el("span", names[groupOf(p)], "pill" + (isDone(p) ? " done" : "")));
@@ -753,9 +762,6 @@ $("logoutBtn").onclick = async () => {
   await limit(sb.auth.signOut({ scope: "local" }), 5000).catch(() => {});
   await endAccess("");
 };
-$("installBtn").onclick = async () => { const i = installer; installer = null; if (i) { i.prompt(); await i.userChoice; } renderAccount(); };
-addEventListener("beforeinstallprompt", e => { e.preventDefault(); installer = e; renderAccount(); });
-addEventListener("appinstalled", () => { installer = null; renderAccount(); });
 $("passBtn").onclick = () => { $("accountDialog").close(); $("passMsg").textContent = ""; $("newPass").value = ""; $("passDialog").showModal(); };
 $("passForm").onsubmit = async e => {
   e.preventDefault();
@@ -791,6 +797,7 @@ $("search").oninput = renderBoard;
 $("clearFilter").onclick = () => { filter = ""; $("search").value = ""; renderBoard(); };
 $("exportBtn").onclick = boardExcel;
 $("lateBtn").onclick = () => { filter = filter === "tarde" ? "" : "tarde"; renderBoard(); };
+$("closedDayBtn").onclick = () => { filter = filter === "cerrados_dia" ? "" : "cerrados_dia"; renderBoard(); };
 $("goalBtn").onclick = () => {
   const m = board && board.meta;
   $("goalTotal").value = m ? m.total : ""; $("goalTime").value = m ? m.limite : ""; $("goalAlert").value = m ? m.alerta_min : ALERT_MIN;

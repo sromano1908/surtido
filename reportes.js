@@ -4,6 +4,17 @@ window.Reportes = (() => {
 const HOUR = 3600000;
 const finalOf = p => p.etapas[p.etapas.length - 1];
 const isDone = p => !!p.lecturas[finalOf(p)];
+const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City", year: "numeric", month: "2-digit", day: "2-digit" });
+function closedOn(p, day, practice = false) {
+  if (!isDone(p)) return false;
+  if (practice) return true;
+  // picks_json ya entrega en t la hora efectiva: recepción si el reloj era dudoso.
+  const date = new Date(p.lecturas[finalOf(p)].t);
+  if (!Number.isFinite(date.getTime())) return false;
+  const parts = Object.fromEntries(dayFormat.formatToParts(date).map(x => [x.type, x.value]));
+  return [parts.year, parts.month, parts.day].join("-") === day;
+}
+const boardPicks = b => [...new Map([...(b.picks || []), ...(b.cierres_dia || [])].map(p => [p.folio, p])).values()];
 function stateOf(p) {
   for (let i = p.etapas.length - 1; i >= 0; i--) if (p.lecturas[p.etapas[i]]) return p.etapas[i];
   return "pendiente";
@@ -25,6 +36,7 @@ function pace(picks, meta, now) {
 const waited = (p, now) => isDone(p) || stateOf(p) === "pendiente" ? 0 : (now - Date.parse(p.lecturas[stateOf(p)].t)) / 60000;
 
 const HELP = [
+  [ "Resumen", "Cerrados en el día", "Cierres válidos en esa fecha, incluidos picks abiertos en días anteriores. Usa hora de Ciudad de México; si el reloj era dudoso usa la hora de recepción." ],
   [ "Resumen", "Picks abiertos en el día", "Picks cuya primera lectura válida fue ese día, aunque después se hayan cerrado. En Práctica incluye todas las pruebas." ],
   [ "Resumen", "Cerrados", "De esos picks, los que ya completaron todas sus etapas. Hoy la última es Empacado." ],
   [ "Resumen", "Pendientes de cerrar", "De esos picks, los que todavía no completan todas sus etapas." ],
@@ -66,6 +78,8 @@ function summary(r) {
     ["Lecturas con hora por revisar", n(s.horas_dudosas)], ["Correcciones", n(s.correcciones)], ["Descartes", n(s.descartes)],
     ["Lecturas por revisar", n(s.por_revisar)]
   ];
+  const all = boardPicks({ picks: r.picks, cierres_dia: r.anteriores });
+  rows.unshift([r.practica ? "Cerrados en Práctica" : "Cerrados en el día (incluye anteriores)", all.filter(p => closedOn(p, r.dia, r.practica)).length]);
   return rows.map(([a, b]) => [a, b === null ? "Sin dato" : b]);
 }
 function steps(r) {
@@ -97,5 +111,5 @@ function download(r) {
   a.href = url; a.download = "surtido-" + (r.practica ? "practica-" : "") + r.dia + ".xlsx"; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
-return { finalOf, isDone, stateOf, pace, waited, summary, sheets, download, title };
+return { finalOf, isDone, closedOn, boardPicks, stateOf, pace, waited, summary, sheets, download, title };
 })();

@@ -6,7 +6,7 @@ const VERSION = self.SURTIDO_VERSION.numero;
 const PREFIX = "surtido-app-", CACHE = PREFIX + VERSION;
 // No agregues "index.html": Cloudflare Pages lo redirige a "./", y Chrome no acepta una copia
 // redirigida para abrir la página.
-const FILES = ["./", "version.js", "styles.css", "config.js", "local.js", "camara.js", "excel.js", "reportes.js", "app.js", "manifest.webmanifest",
+const FILES = ["./", "version.js", "styles.css", "config.js", "local.js", "camara.js", "excel.js", "reportes.js", "instalar.js", "app.js", "manifest.webmanifest",
   "vendor/supabase-2.45.4.js", "icons/icon-192.png", "icons/icon-512.png", "icons/logo-oscuro.svg", "icons/logo-claro.svg"];
 const URLS = new Set(FILES.map(f => new URL(f, self.registration.scope).href));
 
