@@ -5,6 +5,13 @@ const HOUR = 3600000;
 const finalOf = p => p.etapas[p.etapas.length - 1];
 const isDone = p => !!p.lecturas[finalOf(p)];
 const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City", year: "numeric", month: "2-digit", day: "2-digit" });
+const hourFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Mexico_City", hour: "2-digit", hourCycle: "h23" });
+function dayOf(t) {
+  const d = new Date(t);
+  if (!Number.isFinite(d.getTime())) return "";
+  const parts = Object.fromEntries(dayFormat.formatToParts(d).map(x => [x.type, x.value]));
+  return [parts.year, parts.month, parts.day].join("-");
+}
 function closedOn(p, day, practice = false) {
   if (!isDone(p)) return false;
   if (practice) return true;
@@ -34,6 +41,57 @@ function pace(picks, meta, now) {
   return r;
 }
 const waited = (p, now) => isDone(p) || stateOf(p) === "pendiente" ? 0 : (now - Date.parse(p.lecturas[stateOf(p)].t)) / 60000;
+
+// Todos los gráficos usan la misma fotografía que la tabla y el Excel.
+function charts(r) {
+  const all = boardPicks({ picks: r.picks, cierres_dia: r.anteriores });
+  const movements = [["almacen", "Entregados por Almacén"], ["inventarios", "Recibidos por Empacado"]].map(([id, label]) => {
+    const name = r.etapas.find(e => e.id === id)?.nombre;
+    return { label, value: r.personas.filter(p => p.etapa === name).reduce((sum, p) => sum + Number(p.lecturas), 0) };
+  });
+  let aging = null;
+  if (r.pendientes_completos === true && !r.practica) {
+    aging = ["Abiertos el día del reporte", "Abiertos el día anterior", "Abiertos antes"].map(label => ({ label, value: 0 }));
+    for (const p of all.filter(p => !isDone(p))) {
+      const days = (Date.parse(r.dia + "T00:00:00Z") - Date.parse(p.dia + "T00:00:00Z")) / 86400000;
+      if (!Number.isInteger(days) || days < 0) { aging = null; break; }
+      aging[Math.min(days, 2)].value++;
+    }
+  }
+  let hours = null;
+  if (!r.practica) {
+    hours = Array.from({ length: 24 }, (_, i) => ({ label: String(i).padStart(2, "0") + ":00–" + String(i).padStart(2, "0") + ":59", value: 0 }));
+    for (const p of all.filter(p => closedOn(p, r.dia))) hours[Number(hourFormat.format(new Date(p.lecturas[finalOf(p)].t)))].value++;
+    // Algunas copias antiguas no contienen todos los picks cerrados en esa fecha.
+    if (hours.reduce((sum, h) => sum + h.value, 0) !== movements[1].value) hours = null;
+  }
+  return { movements, aging, hours };
+}
+function listStats(r) {
+  return Listas.stats(r.lista, Listas.merge({ picks: r.picks, cierres_dia: r.anteriores, lista_picks: r.lista_picks }));
+}
+function listRows(r) {
+  const picks = new Map(Listas.merge({ picks: r.picks, cierres_dia: r.anteriores, lista_picks: r.lista_picks }).map(p => [p.folio, p]));
+  const names = Object.fromEntries(r.etapas.map(e => [e.id, e.estado]));
+  return (r.lista?.folios || []).map(folio => {
+    const p = picks.get(folio), scanned = p && Object.keys(p.lecturas).length;
+    return [folio, scanned ? names[stateOf(p)] || stateOf(p) : "Sin escanear", scanned ? p.dia : "—"];
+  });
+}
+function chartRows(r) {
+  const c = charts(r);
+  return [["Gráfico", "Categoría", "Picks"],
+    ...c.movements.map(x => [r.practica ? "Movimientos de Práctica" : "Movimientos del día", x.label, x.value]),
+    ...(c.aging ? c.aging.map(x => ["Pendientes por antigüedad", x.label, x.value]) : [["Pendientes por antigüedad", "No disponible en esta copia", null]]),
+    ...(c.hours ? c.hours.map(x => ["Cierres por hora de México", x.label, x.value]) : [["Cierres por hora", "No disponible en esta copia", null]])];
+}
+// v9.0.1 también puede descargar el formato 2: las 9 tablas originales conservan su lugar.
+function validBackup(d) {
+  const keys = ["etapas", "perfiles", "picks", "recepciones", "lecturas", "metas", "reportes", "cambios_usuario", "respaldos"];
+  if (!d || d.tipo !== "respaldo-control-surtido" || ![1, 2].includes(d.formato) || Object.keys(d.conteos || {}).length !== keys.length) return false;
+  if (keys.some(k => !Array.isArray(d.tablas?.[k]) || d.tablas[k].length !== d.conteos[k])) return false;
+  return d.formato === 1 || (Array.isArray(d.planificacion?.listas_dia) && Number.isSafeInteger(d.planificacion.total_listas) && d.planificacion.listas_dia.length === d.planificacion.total_listas);
+}
 
 const HELP = [
   [ "Resumen", "Cerrados en el día", "Cierres válidos en esa fecha, incluidos picks abiertos en días anteriores. Usa hora de Ciudad de México; si el reloj era dudoso usa la hora de recepción." ],
@@ -80,6 +138,10 @@ function summary(r) {
   ];
   const all = boardPicks({ picks: r.picks, cierres_dia: r.anteriores });
   rows.unshift([r.practica ? "Cerrados en Práctica" : "Cerrados en el día (incluye anteriores)", all.filter(p => closedOn(p, r.dia, r.practica)).length]);
+  if (r.lista) {
+    const p = listStats(r);
+    rows.push(["Lista: esperados", p.total], ["Lista: ya escaneados", p.scanned], ["Lista: ya cerrados", p.closed], ["Lista: abiertos", p.open], ["Lista: sin escanear", p.missing.length]);
+  }
   return rows.map(([a, b]) => [a, b === null ? "Sin dato" : b]);
 }
 function steps(r) {
@@ -103,6 +165,8 @@ function sheets(r) {
     { name: "Personas", widths: [22, 18, 14, 21, 21], rows: [["Persona", "Etapa", "Lecturas", "Primera", "Última"], ...r.personas.map(p => [p.clave, p.etapa, n(p.lecturas), D(p.primera), D(p.ultima)])] },
     { name: "Cambios", widths: [14, 21, 22, 18, 16, 16, 50], rows: [["Tipo", "Hora", "Folio", "Etapa", "Escaneó", "Hizo el cambio", "Motivo"], ...r.cambios.map(c => [c.tipo, D(c.t), c.folio, c.etapa, c.escaneo, c.corrigio, c.motivo])] },
     { name: "Por revisar", widths: [22, 18, 16, 21, 14, 50], rows: [["Folio", "Etapa", "Escaneó", "Hora del teléfono", "Revisar hora", "Situación"], ...r.revisar.map(c => [c.folio, c.etapa, c.quien, D(c.t), c.dudosa ? "Sí" : "No", c.mensaje])] },
+    { name: "Gráficos", widths: [32, 36, 16], rows: chartRows(r) },
+    ...(r.lista ? [{ name: "Lista esperada", widths: [28, 32, 16], rows: [["Folio", "Estado al generar reporte", "Día de apertura"], ...listRows(r)] }] : []),
     { name: "Explicación", widths: [16, 36, 110], rows: [["Hoja", "Dato", "Qué significa"], ...HELP] }
   ];
 }
@@ -111,5 +175,5 @@ function download(r) {
   a.href = url; a.download = "surtido-" + (r.practica ? "practica-" : "") + r.dia + ".xlsx"; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
-return { finalOf, isDone, closedOn, boardPicks, stateOf, pace, waited, summary, sheets, download, title };
+return { finalOf, isDone, closedOn, dayOf, boardPicks, stateOf, pace, waited, charts, listStats, listRows, chartRows, validBackup, summary, sheets, download, title };
 })();

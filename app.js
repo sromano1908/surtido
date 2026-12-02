@@ -25,6 +25,7 @@ let recs = new Map(), seq = 0, shown = "", net = "ok"; // net: ok, offline, logi
 let saving = Promise.resolve(), work = Promise.resolve(), syncing = false, again = false;
 let day = "", today = "", board = null, boardReq = 0, filter = "", fixing = null, resetArmed = 0, outArmed = 0;
 let repDay = "", report = null, repReq = 0;
+let listContext = null, listSaving = false;
 let audio = null, torch = null, camOn = false, touched = Date.now(), checked = 0, swReg = null, updating = false, closing = false;
 
 const fmt = (t, full) => new Date(t).toLocaleString("es-MX", { timeZone: TZ, hour: "2-digit", minute: "2-digit", ...(full ? { day: "2-digit", month: "2-digit" } : {}) });
@@ -437,7 +438,7 @@ async function loadBoard() {
     if (s === "offline") throw { code: "offline" };
     const b = await rpc("tablero", { p_dia: day || null, p_practica: practice });
     if (req !== boardReq) return;
-    board = { ...b, picks: Reportes.boardPicks(b) }; today = b.hoy; notice("");
+    board = { ...b, picks: Listas.merge(b) }; today = b.hoy; notice("");
     $("updated").textContent = "Actualizado: " + fmt(b.ahora);
     renderBoard();
   } catch (e) {
@@ -474,17 +475,19 @@ function renderGoal(current, live, now) {
   $("goalText").textContent = parts.join(" ");
 }
 function renderBoard() {
-  $("dayInput").value = day || today; $("exportBtn").disabled = !board || !board.picks.length;
+  $("dayInput").value = day || today; $("exportBtn").disabled = !board || (!board.picks.length && !board.lista?.folios.length);
   if (!board) {
     $("closedDayText").textContent = "Cargando cierres…";
-    $("closedDayBtn").disabled = true;
+    $("closedDayBtn").disabled = $("pasteListBtn").disabled = true;
+    $("planSummary").textContent = "Cargando lista…"; $("planAudit").textContent = "";
+    $("missingListBtn").hidden = true;
     $("progressText").textContent = "Cargando…"; $("progress").value = 0;
     for (const id of ["flow", "cols", "rows", "fixes", "review"]) $(id).replaceChildren();
     $("reviewBox").hidden = $("goalBox").hidden = $("lateBtn").hidden = true;
     $("emptyRows").hidden = $("emptyFixes").hidden = true;
     return;
   }
-  const { steps, names } = model(), picks = board.picks, current = picks.filter(p => !p.atrasado), now = Date.parse(board.ahora);
+  const { steps, names } = model(), picks = board.picks, current = picks.filter(p => practice || p.dia === (day || today)), now = Date.parse(board.ahora);
   const live = practice || !day || day === today;
   const selectedDay = day || today, closedOnDay = p => Reportes.closedOn(p, selectedDay, practice);
   const hasClosures = practice || Array.isArray(board.cierres_dia);
@@ -494,6 +497,15 @@ function renderBoard() {
   $("closedDayText").textContent = hasClosures
     ? (practice ? "Cerrados en Práctica: " : selectedDay === today ? "Cerrados hoy: " : "Cerrados el " + selectedDay + ": ") + picks.filter(closedOnDay).length
     : "No se pudieron cargar los cierres del día. Vuelve a actualizar.";
+  const plan = Listas.stats(board.lista, picks);
+  $("planTitle").textContent = "Lista esperada · " + (practice ? "Práctica · " : "") + selectedDay;
+  $("planSummary").textContent = board.lista ? plan.total + " esperados · " + plan.closed + " cerrados · " + plan.open + " abiertos · " + plan.missing.length + " sin escanear"
+    : "Pega los folios de Odoo para saber cuáles faltan por escanear.";
+  $("planAudit").textContent = board.lista ? "Lista actualizada por " + board.lista.quien + " · " + fmt(board.lista.en, true) : "";
+  $("pasteListBtn").disabled = !live || !("lista" in board);
+  $("pasteListBtn").hidden = !live;
+  $("missingListBtn").hidden = !plan.missing.length;
+  $("missingListBtn").setAttribute("aria-pressed", filter === "sin_escanear");
   const alertMin = board.meta ? board.meta.alerta_min : ALERT_MIN, isLate = p => live && waited(p, now) > alertMin;
   const late = picks.filter(isLate).length, count = {}, oldest = {}, lateIn = {};
   $("goalBox").hidden = false; renderGoal(current, live, now);
@@ -505,7 +517,7 @@ function renderBoard() {
   $("progress").max = Math.max(current.length, 1); $("progress").value = done;
   $("progressText").textContent = current.length ? (practice ? "De los picks de Práctica: " : "De los picks abiertos el " + selectedDay + ": ") + done + " de " + current.length + " ya cerrados"
     : practice ? "No hay picks escaneados en Práctica" : "No se abrieron picks el " + selectedDay + ". Los cierres de ese día aparecen arriba.";
-  if (filter === "tarde" ? !late : filter && filter !== "cerrados_dia" && !names[filter]) filter = "";
+  if (filter === "tarde" ? !late : filter && !["cerrados_dia", "sin_escanear"].includes(filter) && !names[filter]) filter = "";
   $("lateBtn").hidden = !late; $("lateBtn").setAttribute("aria-pressed", filter === "tarde");
   $("lateBtn").textContent = "Ver " + late + (late === 1 ? " atrasado" : " atrasados");
 
@@ -521,6 +533,7 @@ function renderBoard() {
   $("cols").replaceChildren(...["Folio", "Apertura", "Estado", ...steps.map(e => e.nombre)].map(t => el("th", t)));
   const q = canon($("search").value);
   const shown = picks.filter(p => (!filter || (filter === "tarde" ? isLate(p) : filter === "cerrados_dia" ? closedOnDay(p) : groupOf(p) === filter)) && (!q || canon(p.folio).includes(q)));
+  const missing = !filter || filter === "sin_escanear" ? plan.missing.filter(code => !q || code.includes(q)) : [];
   $("rows").replaceChildren(...shown.map(p => {
     const tr = el("tr", undefined, isLate(p) ? "late" : ""), st = el("td"), s = stateOf(p);
     st.append(el("span", names[groupOf(p)], "pill" + (isDone(p) ? " done" : "")));
@@ -535,8 +548,13 @@ function renderBoard() {
     }
     return tr;
   }));
-  $("emptyRows").hidden = shown.length > 0;
-  $("emptyRows").textContent = picks.length ? "Ningún pick coincide con esta búsqueda." : "Aquí aparecerán los picks cuando almacén los escanee.";
+  for (const code of missing) {
+    const tr = el("tr");
+    tr.append(...[code, "—", "Sin escanear · lista esperada", ...steps.map(() => "—")].map(t => el("td", t)));
+    $("rows").append(tr);
+  }
+  $("emptyRows").hidden = shown.length + missing.length > 0;
+  $("emptyRows").textContent = picks.length || plan.total ? "Ningún pick coincide con esta búsqueda." : "Aquí aparecerán los picks cuando almacén los escanee.";
   $("reviewBox").hidden = !board.revisar.length;
   $("review").replaceChildren(...board.revisar.map(c => {
     const tr = el("tr"), td = el("td"), b = el("button", "Descartar"); b.type = "button";
@@ -552,7 +570,7 @@ async function boardExcel() {
   const p = practice, d = day || null; $("exportBtn").disabled = true;
   try { Reportes.download(await rpc("reporte", { p_dia: d, p_practica: p })); }
   catch (e) { notice(why(e)); }
-  $("exportBtn").disabled = !board || !board.picks.length;
+  $("exportBtn").disabled = !board || (!board.picks.length && !board.lista?.folios.length);
 }
 async function saveGoal() {
   try {
@@ -595,8 +613,7 @@ async function backup() {
     const { data, error } = await limit(sb.rpc("respaldo"), 60000);
     if (error) throw error;
     // Revisa que no falten registros antes de descargarlo.
-    const keys = Object.keys((data && data.conteos) || {});
-    if (!data || data.tipo !== "respaldo-control-surtido" || keys.length !== 9 || keys.some(k => !Array.isArray(data.tablas[k]) || data.tablas[k].length !== data.conteos[k])) throw { code: "P0001", message: "El respaldo llegó incompleto. No se descargó. Inténtalo otra vez" };
+    if (!Reportes.validBackup(data)) throw { code: "P0001", message: "El respaldo llegó incompleto. No se descargó. Inténtalo otra vez" };
     const a = el("a"), url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
     a.href = url; a.download = "respaldo-surtido-" + new Date(data.generado).toLocaleString("sv-SE", { timeZone: TZ }).replace(" ", "-").replace(/:/g, "") + ".json"; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
@@ -642,10 +659,45 @@ function renderReport() {
   $("repWarn").textContent = (left ? "Este teléfono tiene " + left + (left === 1 ? " lectura sin subir que no aparece aquí. " : " lecturas sin subir que no aparecen aquí. ") : "") + "Antes de guardarlo o descargarlo, confirma que todos los teléfonos digan “Todo subido”. El reporte sólo incluye lo que ya llegó al servidor.";
   const rows = (id, list) => $(id).replaceChildren(...list.map(v => { const tr = el("tr"); tr.append(...v.map(x => el("td", String(x)))); return tr; }));
   rows("repSummary", Reportes.summary(r));
+  renderCharts(r);
+  const plan = Reportes.listStats(r);
+  $("repPlanText").textContent = r.lista ? plan.total + " esperados · " + plan.closed + " ya cerrados · " + plan.open + " abiertos · " + plan.missing.length + " sin escanear. Estado al generar este reporte."
+    : "lista" in r ? "No se cargó una lista para esta fecha." : "Esta copia se guardó antes de incluir listas esperadas.";
+  rows("repPlanRows", Reportes.listRows(r));
+  $("repPlanTable").hidden = !r.lista;
   rows("repPeople", r.personas.map(p => [p.clave, p.etapa, p.lecturas, fmt(p.primera, true), fmt(p.ultima, true)]));
   const names = Object.fromEntries(r.etapas.map(e => [e.id, e.estado])), open = [...r.anteriores, ...r.picks].filter(p => !isDone(p));
   rows("repOpen", open.map(p => [p.folio, r.practica ? "Práctica" : p.dia, names[stateOf(p)]]));
   $("repNoOpen").hidden = open.length > 0;
+  $("repNoOpen").textContent = r.pendientes_completos === true ? "No hay picks pendientes de cerrar." : "Esta copia no incluye todos los pendientes acumulados.";
+}
+function renderCharts(r) {
+  const c = Reportes.charts(r), box = $("repCharts");
+  box.replaceChildren();
+  const svg = (tag, attrs) => {
+    const x = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) x.setAttribute(k, String(v));
+    return x;
+  };
+  function card(title, data, empty, note) {
+    const section = el("section", undefined, "report-chart");
+    section.append(el("h3", title));
+    if (!data) { section.append(el("p", empty, "muted")); box.append(section); return; }
+    const max = Math.max(1, ...data.map(x => x.value));
+    const list = el("ul", undefined, "chart-bars");
+    for (const { label, value } of data) {
+      const row = el("li"), heading = el("div", undefined, "chart-value");
+      heading.append(el("span", label), el("strong", String(value)));
+      const bar = svg("svg", { viewBox: "0 0 100 8", preserveAspectRatio: "none", "aria-hidden": "true", class: "chart-bar" });
+      bar.append(svg("rect", { width: 100, height: 8, rx: 2, class: "chart-track" }), svg("rect", { width: value / max * 100, height: 8, rx: 2, class: "chart-fill" }));
+      row.append(heading, bar); list.append(row);
+    }
+    if (!data.length) section.append(el("p", "Todavía no hay cierres en esta fecha.", "muted"));
+    section.append(list, el("p", note, "muted chart-note")); box.append(section);
+  }
+  card(r.practica ? "Movimientos de Práctica" : "Movimientos del día", c.movements, "Sin datos.", r.practica ? "Incluye todas las lecturas válidas de Práctica." : "Empacado puede recibir picks abiertos en días anteriores.");
+  card("Pendientes por antigüedad", c.aging, r.practica ? "Este gráfico diario está disponible en Operación." : "Esta copia no contiene todos los pendientes. No se puede calcular su antigüedad completa.", "Picks escaneados que siguen abiertos al generar el reporte; no incluye la lista sin escanear.");
+  card("Cierres por hora", c.hours?.filter(x => x.value), r.practica ? "Este gráfico diario está disponible en Operación." : "Esta copia no contiene el detalle completo de cierres por hora.", "Hora de Ciudad de México. Las horas que no aparecen tienen 0 cierres; un reloj dudoso usa la hora de recepción.");
 }
 async function saveReport() {
   const r = report, p = practice; if (!r || r.guardado) return;
@@ -798,6 +850,49 @@ $("clearFilter").onclick = () => { filter = ""; $("search").value = ""; renderBo
 $("exportBtn").onclick = boardExcel;
 $("lateBtn").onclick = () => { filter = filter === "tarde" ? "" : "tarde"; renderBoard(); };
 $("closedDayBtn").onclick = () => { filter = filter === "cerrados_dia" ? "" : "cerrados_dia"; renderBoard(); };
+$("missingListBtn").onclick = () => { filter = filter === "sin_escanear" ? "" : "sin_escanear"; renderBoard(); };
+function previewList() {
+  const parsed = Listas.parse($("listPaste").value), replacing = $("listMode").value === "reemplazar";
+  $("listReasonWrap").hidden = !replacing;
+  $("listReason").required = replacing; $("listReason").minLength = replacing ? 5 : 0;
+  const existing = new Set(listContext?.folios || []), already = parsed.folios.filter(f => existing.has(f)).length;
+  $("listPreview").textContent = parsed.folios.length + " folios únicos · " + parsed.repeated + " repetidos omitidos · " + already + " ya están en la lista."
+    + (parsed.invalid.length ? " Revisa los renglones " + parsed.invalid.slice(0, 8).join(", ") + ": pega sólo una columna de folios, sin encabezado." : "")
+    + (parsed.tooMany ? " El máximo es 20,000 picks." : "")
+    + (replacing ? " Se reemplazará la lista esperada; las lecturas e historial se conservan." : " Se agregarán a la lista actual, omitiendo los ya cargados.");
+  $("listSave").disabled = listSaving || !parsed.folios.length || !!parsed.invalid.length || parsed.tooMany;
+  $("listSave").textContent = "Guardar " + parsed.folios.length + " picks";
+  return parsed;
+}
+$("pasteListBtn").onclick = () => {
+  if (!board || (day && day !== today)) return;
+  listContext = { day: today, practice, version: board.lista?.id || 0, uid: me?.id, folios: board.lista?.folios || [] };
+  $("listPaste").value = $("listReason").value = $("listMsg").textContent = "";
+  $("listMode").value = "agregar";
+  $("listContext").textContent = (practice ? "PRÁCTICA · NO CUENTA EN OPERACIÓN" : "OPERACIÓN") + " · " + today;
+  previewList(); $("listDialog").showModal();
+};
+$("listPaste").oninput = previewList; $("listMode").onchange = previewList;
+$("listForm").onsubmit = async e => {
+  e.preventDefault();
+  if (listSaving || !listContext) return;
+  const parsed = previewList(); if ($("listSave").disabled) return;
+  const c = { ...listContext };
+  listSaving = true; $("listSave").disabled = true; $("listMsg").textContent = "";
+  const fields = [...$("listForm").querySelectorAll("input,textarea,select,button")];
+  const replacing = $("listMode").value === "reemplazar", reason = $("listReason").value.trim();
+  fields.forEach(x => { x.disabled = true; });
+  try {
+    await online();
+    await rpc("guardar_lista_dia", { p_dia: c.day, p_practica: c.practice, p_folios: parsed.folios,
+      p_version: c.version, p_reemplazar: replacing, p_motivo: reason });
+    if (c.uid !== me?.id || c.practice !== practice) return;
+    $("listDialog").close(); filter = ""; await loadBoard();
+    notice("Lista guardada. Los folios aparecen como esperados y avanzan al escanearlos.");
+  } catch (error) { $("listMsg").textContent = error?.code === "P0001" || error?.code === "42501" ? why(error) : "No se pudo confirmar si se guardó. Conserva el texto, cierra esta ventana y revisa la lista del tablero antes de intentar otra vez."; }
+  finally { listSaving = false; fields.forEach(x => { x.disabled = false; }); previewList(); }
+};
+$("listDialog").addEventListener("cancel", e => { if (listSaving) e.preventDefault(); });
 $("goalBtn").onclick = () => {
   const m = board && board.meta;
   $("goalTotal").value = m ? m.total : ""; $("goalTime").value = m ? m.limite : ""; $("goalAlert").value = m ? m.alerta_min : ALERT_MIN;

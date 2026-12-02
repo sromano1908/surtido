@@ -89,6 +89,11 @@
   <section id="v-tablero" hidden>
     <div class="row"><h2 id="boardTitle">Avance</h2><label id="dayWrap">Día <input id="dayInput" type="date"></label></div>
     <button id="closedDayBtn" class="daily-closed" type="button" aria-pressed="false" disabled><strong id="closedDayText">Cargando cierres…</strong><span>Incluye picks abiertos en días anteriores. Toca para verlos.</span></button>
+    <div id="planBox" class="plan-box">
+      <div><strong id="planTitle">Lista esperada del día</strong><p id="planSummary" class="muted"></p><p id="planAudit" class="muted"></p></div>
+      <button id="pasteListBtn" type="button">Pegar lista de hoy</button>
+      <button id="missingListBtn" type="button" hidden>Ver sin escanear</button>
+    </div>
     <div id="goalBox" class="goal">
       <div><strong id="goalTitle"></strong><p id="goalText"></p></div>
       <button id="goalBtn" type="button">Poner meta</button>
@@ -135,9 +140,15 @@
       <h2 id="repTitle"></h2>
       <p id="repInfo" class="muted"></p>
       <p id="repWarn" class="notice" hidden></p>
+      <div id="repCharts" class="report-charts"></div>
+      <p class="muted">Los gráficos y las tablas usan el mismo reporte. Las lecturas que faltan por subir todavía no aparecen.</p>
       <div class="scroll"><table><thead><tr><th>Dato</th><th>Valor</th></tr></thead><tbody id="repSummary"></tbody></table></div>
-      <h2>Lecturas por persona</h2>
-      <div class="scroll"><table><thead><tr><th>Persona</th><th>Etapa</th><th>Lecturas</th><th>Primera</th><th>Última</th></tr></thead><tbody id="repPeople"></tbody></table></div>
+      <h2>Lista esperada</h2>
+      <p id="repPlanText"></p>
+      <details id="repPlanTable"><summary>Ver folios esperados y su estado</summary><div class="scroll"><table><thead><tr><th>Folio</th><th>Estado</th><th>Apertura</th></tr></thead><tbody id="repPlanRows"></tbody></table></div></details>
+      <h2>Lecturas por cuenta</h2>
+      <p class="muted">Si una cuenta se comparte, estas lecturas no identifican a una persona.</p>
+      <div class="scroll"><table><thead><tr><th>Cuenta</th><th>Etapa</th><th>Lecturas</th><th>Primera</th><th>Última</th></tr></thead><tbody id="repPeople"></tbody></table></div>
       <h2>Pendientes de cerrar</h2>
       <div class="scroll"><table><thead><tr><th>Folio</th><th>Día</th><th>Estado</th></tr></thead><tbody id="repOpen"></tbody></table></div>
       <p id="repNoOpen" class="muted">No hay picks pendientes de cerrar.</p>
@@ -260,6 +271,19 @@
   <button id="installClose" type="button">Volver</button>
 </div></dialog>
 
+<dialog id="listDialog" aria-labelledby="listTitle"><form id="listForm">
+  <h2 id="listTitle">Pegar lista de hoy</h2>
+  <p id="listContext" class="notice"></p>
+  <p>Copia sólo la columna de folios de picks existentes en Odoo, uno por renglón y sin encabezado. Se usarán como lista esperada; las entregas y cierres se confirman al escanear. La app revisa el formato, pero todavía no consulta Odoo.</p>
+  <label>Folios<textarea id="listPaste" placeholder="SIM-PICK-1&#10;SIM-PICK-2" maxlength="2000000" spellcheck="false" autocomplete="off"></textarea></label>
+  <label>Cómo cargar<select id="listMode"><option value="agregar">Agregar a la lista actual</option><option value="reemplazar">Reemplazar la lista actual</option></select></label>
+  <label id="listReasonWrap" hidden>Motivo del reemplazo<input id="listReason" maxlength="200" autocomplete="off"></label>
+  <p id="listPreview" role="status"></p>
+  <p id="listMsg" class="error" role="alert"></p>
+  <button id="listSave" type="submit" class="primary" disabled>Revisar y guardar</button>
+  <button type="button" data-close>Cancelar</button>
+</form></dialog>
+
 <dialog id="goalDialog"><form id="goalForm">
   <h2>Meta del día</h2>
   <label>Total de picks<input id="goalTotal" type="number" inputmode="numeric" min="1" max="20000" step="1" required></label>
@@ -291,6 +315,7 @@
 <script src="local.js"></script>
 <script src="camara.js"></script>
 <script src="excel.js"></script>
+<script src="listas.js"></script>
 <script src="reportes.js"></script>
 <script src="instalar.js"></script>
 <script src="app.js"></script>

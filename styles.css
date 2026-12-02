@@ -181,3 +181,20 @@ table.wrap td:first-child{min-width:0}
 .daily-closed strong{font:700 26px/1.15 var(--display)}
 .daily-closed span{font-size:14px;font-weight:500}
 .daily-closed[aria-pressed="true"]{outline:3px solid var(--good);outline-offset:2px}
+
+/* Listas y gráficos 9.1.0. Valores visibles además del color; sin recursos externos. */
+.plan-box{border:1px solid var(--line);border-radius:12px;padding:16px;display:grid;gap:10px;background:var(--surface)}
+#listPaste{display:block;width:100%;box-sizing:border-box;min-height:180px;font:16px/1.5 monospace;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:12px}
+.report-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:16px}
+.report-chart{border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0;break-inside:avoid}
+.report-chart h3{margin:0 0 16px;font-size:20px}
+.chart-bars{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.chart-value{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:14px}
+.chart-value strong{font-size:22px;font-variant-numeric:tabular-nums}
+.chart-bar{display:block;width:100%;height:12px;margin-top:5px}
+.chart-track{fill:var(--line)}
+.chart-fill{fill:#0190ff}
+.chart-bars li:nth-child(even) .chart-fill{fill:#0162bb}
+.chart-note{font-size:13px;line-height:1.5;margin-bottom:0}
+#repPlanTable summary{cursor:pointer;padding:12px 0;font-weight:700}
+@media print{.report-charts{grid-template-columns:repeat(3,minmax(0,1fr))}.report-chart{padding:10px}.chart-track{fill:#ddd}.chart-fill{fill:#0162bb;print-color-adjust:exact}.chart-value{font-size:11px}.chart-value strong{font-size:17px}}
