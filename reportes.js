@@ -112,6 +112,7 @@ const HELP = [
   [ "Picks", "Estado y ¿Cerrado?", "Última etapa registrada y si ya completó todas sus etapas." ],
   [ "Picks", "Nombre de cada etapa", "Hora que usa el reporte. Normalmente es la del teléfono; si parecía incorrecta, es la hora en que se subió." ],
   [ "Picks", "Persona, teléfono y subida", "Cuenta que escaneó, hora del teléfono y hora en que la lectura llegó a Supabase." ],
+  [ "Picks", "Origen y motivo de captura", "Registro manual identifica la entrega capturada por un administrador; su hora es la del servidor al confirmar, no la de una lectura del equipo de Almacén. El motivo se conserva en el respaldo y el historial." ],
   [ "Picks", "Revisar hora", "“Sí” indica que la hora del teléfono parecía incorrecta o que la lectura se subió más de 72 horas después." ],
   [ "De otros días", "Qué incluye", "Picks de días anteriores que se cerraron ese día. En el reporte de hoy también aparecen los que siguen abiertos." ],
   [ "Personas", "Qué incluye", "Lecturas válidas hechas ese día por cada cuenta. Si varias personas comparten una cuenta, no se sabe quién escaneó. No la uses por sí sola para evaluar a alguien." ],
@@ -150,14 +151,14 @@ function steps(r) {
 }
 function sheets(r) {
   const D = Excel.date, st = steps(r), names = Object.fromEntries(r.etapas.map(e => [e.id, e.estado]));
-  const pickRows = list => [["Folio", "Día", "Estado", "¿Cerrado?", "Minutos entre etapas", ...st.flatMap(e => [e.nombre, e.nombre + " persona", e.nombre + " teléfono", e.nombre + " subida", e.nombre + " revisar hora"])],
+  const pickRows = list => [["Folio", "Día", "Estado", "¿Cerrado?", "Minutos entre etapas", ...st.flatMap(e => [e.nombre, e.nombre + " cuenta", e.nombre + " teléfono", e.nombre + " subida", e.nombre + " revisar hora", e.nombre + " origen", e.nombre + " motivo de captura"])],
     ...list.map(p => {
       const a = p.lecturas[p.etapas[0]], f = p.lecturas[finalOf(p)];
-      const min = a && f && p.etapas.length > 1 && !a.dudosa && !f.dudosa ? (Date.parse(f.telefono) - Date.parse(a.telefono)) / 60000 : -1;
+      const min = a && f && p.etapas.length > 1 && !a.dudosa && !f.dudosa && !a.manual && !f.manual ? (Date.parse(f.telefono) - Date.parse(a.telefono)) / 60000 : -1;
       return [p.folio, r.practica ? "Práctica" : p.dia, names[stateOf(p)] || stateOf(p), isDone(p) ? "Sí" : "No", min >= 0 ? Math.round(min * 10) / 10 : null,
-        ...st.flatMap(e => { const x = p.lecturas[e.id]; return x ? [D(x.t), x.quien, D(x.telefono), D(x.recibida), x.dudosa ? "Sí" : "No"] : [p.etapas.includes(e.id) ? null : "No aplica", null, null, null, null]; })];
+        ...st.flatMap(e => { const x = p.lecturas[e.id]; return x ? [D(x.t), x.quien, x.manual ? "No aplica: captura manual" : D(x.telefono), D(x.recibida), x.dudosa ? "Sí" : "No", x.manual ? "Registro manual" : "Escaneo", x.motivo_manual || null] : [p.etapas.includes(e.id) ? null : "No aplica", null, null, null, null, null, null]; })];
     })];
-  const w = [22, 13, 30, 12, 22, ...st.flatMap(() => [21, 20, 21, 21, 24])];
+  const w = [22, 13, 30, 12, 22, ...st.flatMap(() => [21, 20, 28, 21, 24, 22, 55])];
   return [
     { name: "Resumen", widths: [36, 24], rows: [["Dato", "Valor"], ["Reporte", title(r)], ["Generado", D(r.generado)], ["Guardado", r.guardado ? D(r.guardado) : "No guardado"], ...summary(r)] },
     { name: "Picks", widths: w, rows: pickRows(r.picks) },

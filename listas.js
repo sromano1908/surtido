@@ -27,5 +27,17 @@ window.Listas = (() => {
     return { total: codes.length, scanned: scanned.length, closed: closed.length,
       open: scanned.length - closed.length, missing: codes.filter(code => !scannedCodes.has(code)) };
   }
-  return { parse, merge, stats };
+  function pendingAlmacen(list, picks) {
+    const byCode = new Map(picks.map(p => [p.folio, p]));
+    return (list?.folios || []).filter(code => !byCode.get(code)?.lecturas.almacen);
+  }
+  function validManualReply(request, response) {
+    if (!Array.isArray(response) || response.length !== request.length) return false;
+    const received = new Map(response.map(x => [x.id, x]));
+    return received.size === request.length && request.every(x => {
+      const r = received.get(x.id);
+      return r && r.folio === x.folio && ["aplicada", "duplicada", "anulada"].includes(r.estado);
+    });
+  }
+  return { parse, merge, stats, pendingAlmacen, validManualReply };
 })();

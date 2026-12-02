@@ -93,6 +93,7 @@
       <div><strong id="planTitle">Lista esperada del día</strong><p id="planSummary" class="muted"></p><p id="planAudit" class="muted"></p></div>
       <button id="pasteListBtn" type="button">Pegar lista de hoy</button>
       <button id="missingListBtn" type="button" hidden>Ver sin escanear</button>
+      <button id="manualAlmacenBtn" type="button" hidden>Registrar entrega de Almacén</button>
     </div>
     <div id="goalBox" class="goal">
       <div><strong id="goalTitle"></strong><p id="goalText"></p></div>
@@ -119,12 +120,12 @@
     <div class="scroll"><table><thead><tr id="cols"></tr></thead><tbody id="rows"></tbody></table></div>
     <p id="emptyRows" class="muted"></p>
     <div id="resetWrap" class="row"><button id="resetBtn" type="button">Reiniciar práctica</button><span id="resetMsg" role="status"></span></div>
-    <h2>Correcciones y descartes</h2>
+    <h2>Correcciones, descartes y entregas manuales</h2>
     <div class="scroll"><table>
       <thead><tr><th>Tipo</th><th>Hora</th><th>Folio</th><th>Etapa</th><th>Escaneó</th><th>Hizo el cambio</th><th>Motivo</th></tr></thead>
       <tbody id="fixes"></tbody>
     </table></div>
-    <p id="emptyFixes" class="muted">No hay correcciones ni descartes.</p>
+    <p id="emptyFixes" class="muted">No hay ajustes ni entregas manuales.</p>
   </section>
 
   <section id="v-reportes" hidden>
@@ -282,6 +283,23 @@
   <p id="listMsg" class="error" role="alert"></p>
   <button id="listSave" type="submit" class="primary" disabled>Revisar y guardar</button>
   <button type="button" data-close>Cancelar</button>
+</form></dialog>
+
+<dialog id="manualDialog" aria-labelledby="manualTitle"><form id="manualForm">
+  <h2 id="manualTitle">Registrar entrega de Almacén</h2>
+  <p id="manualContext" class="notice"></p>
+  <p>Selecciona sólo los picks que Almacén ya entregó físicamente a Empacado. La captura quedará a tu cuenta como administrador, con la hora actual y el motivo.</p>
+  <label>Escanea con Zebra o escribe un folio<span class="inline"><input id="manualCode" maxlength="120" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="manualAdd" type="button">Seleccionar</button></span></label>
+  <p id="manualCodeMsg" role="status"></p>
+  <div class="row"><button id="manualSelectAll" type="button">Seleccionar todos</button><button id="manualClear" type="button">Quitar selección</button></div>
+  <div id="manualPicks" class="manual-picks" role="group" aria-label="Picks pendientes de Almacén"></div>
+  <p id="manualCount" role="status"></p>
+  <label>Motivo de la captura manual<input id="manualReason" minlength="5" maxlength="200" autocomplete="off" required placeholder="Ejemplo: entrega confirmada sin lectura del equipo"></label>
+  <label class="manual-confirm"><input id="manualConfirm" type="checkbox" required>Confirmo que estos picks ya se entregaron físicamente a Empacado.</label>
+  <p class="notice">Si Empacado ya registró alguno y esperaba a Almacén, quedará cerrado al confirmar. Se necesita internet.</p>
+  <p id="manualMsg" class="error" role="alert"></p>
+  <button id="manualSave" type="submit" class="primary" disabled>Confirmar entregas</button>
+  <button id="manualCancel" type="button" data-close>Cancelar</button>
 </form></dialog>
 
 <dialog id="goalDialog"><form id="goalForm">

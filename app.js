@@ -26,6 +26,7 @@ let saving = Promise.resolve(), work = Promise.resolve(), syncing = false, again
 let day = "", today = "", board = null, boardReq = 0, filter = "", fixing = null, resetArmed = 0, outArmed = 0;
 let repDay = "", report = null, repReq = 0;
 let listContext = null, listSaving = false;
+let manualContext = null, manualSaving = false;
 let audio = null, torch = null, camOn = false, touched = Date.now(), checked = 0, swReg = null, updating = false, closing = false;
 
 const fmt = (t, full) => new Date(t).toLocaleString("es-MX", { timeZone: TZ, hour: "2-digit", minute: "2-digit", ...(full ? { day: "2-digit", month: "2-digit" } : {}) });
@@ -481,6 +482,7 @@ function renderBoard() {
     $("closedDayBtn").disabled = $("pasteListBtn").disabled = true;
     $("planSummary").textContent = "Cargando lista…"; $("planAudit").textContent = "";
     $("missingListBtn").hidden = true;
+    $("manualAlmacenBtn").hidden = true;
     $("progressText").textContent = "Cargando…"; $("progress").value = 0;
     for (const id of ["flow", "cols", "rows", "fixes", "review"]) $(id).replaceChildren();
     $("reviewBox").hidden = $("goalBox").hidden = $("lateBtn").hidden = true;
@@ -506,6 +508,8 @@ function renderBoard() {
   $("pasteListBtn").hidden = !live;
   $("missingListBtn").hidden = !plan.missing.length;
   $("missingListBtn").setAttribute("aria-pressed", filter === "sin_escanear");
+  $("manualAlmacenBtn").hidden = me?.rol !== "admin" || !live;
+  $("manualAlmacenBtn").disabled = !board.lista || !Listas.pendingAlmacen(board.lista, picks).length;
   const alertMin = board.meta ? board.meta.alerta_min : ALERT_MIN, isLate = p => live && waited(p, now) > alertMin;
   const late = picks.filter(isLate).length, count = {}, oldest = {}, lateIn = {};
   $("goalBox").hidden = false; renderGoal(current, live, now);
@@ -539,7 +543,8 @@ function renderBoard() {
     st.append(el("span", names[groupOf(p)], "pill" + (isDone(p) ? " done" : "")));
     tr.append(el("td", p.folio), el("td", practice ? "Práctica" : p.dia), st);
     for (const e of steps) {
-      const r = p.lecturas[e.id], td = el("td", r ? fmt(r.t, true) + " · " + r.quien + (r.dudosa ? " · Revisar hora" : "") : p.etapas.includes(e.id) ? "—" : "No aplica");
+      const r = p.lecturas[e.id], td = el("td", r ? fmt(r.t, true) + " · " + r.quien + (r.manual ? " · Captura manual" : "") + (r.dudosa ? " · Revisar hora" : "") : p.etapas.includes(e.id) ? "—" : "No aplica");
+      if (r?.manual) td.title = r.motivo_manual || "Captura manual del administrador";
       if (r && s === e.id) { // Sólo se puede corregir la última etapa registrada.
         const b = el("button", "Corregir"); b.type = "button"; b.dataset.fix = r.id;
         b.dataset.label = p.folio + " · " + e.nombre + " · " + r.quien; td.append(b);
@@ -893,6 +898,78 @@ $("listForm").onsubmit = async e => {
   finally { listSaving = false; fields.forEach(x => { x.disabled = false; }); previewList(); }
 };
 $("listDialog").addEventListener("cancel", e => { if (listSaving) e.preventDefault(); });
+// ------------------------------------------------------------ Entregas manuales del administrador
+function previewManual() {
+  const c = manualContext; if (!c) return;
+  const count = c.selected.size, reason = $("manualReason").value.trim();
+  $("manualCount").textContent = count + " seleccionados de " + c.available.length + " pendientes. Máximo 1,000 por captura.";
+  $("manualSave").disabled = manualSaving || !count || count > 1000 || reason.length < 5 || !$("manualConfirm").checked;
+  $("manualSave").textContent = c.request ? "Reintentar la misma captura" : "Confirmar " + count + " entregas";
+}
+function renderManualPicks() {
+  const c = manualContext;
+  $("manualPicks").replaceChildren(...c.available.map(folio => {
+    const label = el("label"), check = el("input"); check.type = "checkbox"; check.value = folio; check.checked = c.selected.has(folio);
+    check.onchange = () => {
+      if (check.checked) c.selected.add(folio); else c.selected.delete(folio);
+      c.request = null; previewManual();
+    };
+    label.append(check, el("span", folio)); return label;
+  }));
+  previewManual();
+}
+$("manualAlmacenBtn").onclick = () => {
+  if (me?.rol !== "admin" || !board?.lista || (day && day !== today)) return;
+  manualContext = { uid: me.id, day: today, practice, listId: board.lista.id,
+    available: Listas.pendingAlmacen(board.lista, board.picks), selected: new Set(), request: null };
+  $("manualForm").querySelectorAll("input,button").forEach(x => { x.disabled = false; });
+  $("manualCode").value = $("manualReason").value = $("manualMsg").textContent = $("manualCodeMsg").textContent = "";
+  $("manualConfirm").checked = false;
+  $("manualContext").textContent = (practice ? "PRÁCTICA · NO CUENTA EN OPERACIÓN" : "OPERACIÓN") + " · " + today + " · Captura: " + me.clave;
+  $("manualSelectAll").disabled = manualContext.available.length > 1000;
+  renderManualPicks(); $("manualDialog").showModal(); $("manualCode").focus();
+};
+function selectManualCode() {
+  const c = manualContext; if (!c || c.request || manualSaving) return;
+  const parsed = Listas.parse($("manualCode").value); $("manualCode").value = "";
+  if (parsed.invalid.length || parsed.folios.length !== 1) { $("manualCodeMsg").textContent = "Ese código no parece un pick. Escanea o escribe un solo folio."; return; }
+  const folio = parsed.folios[0];
+  if (!c.available.includes(folio)) { $("manualCodeMsg").textContent = "Ese folio no está pendiente de Almacén en esta lista. Revisa el tablero."; return; }
+  c.selected.add(folio); renderManualPicks(); $("manualCodeMsg").textContent = folio + " seleccionado; falta confirmar la entrega."; $("manualCode").focus();
+}
+$("manualAdd").onclick = selectManualCode;
+$("manualCode").onkeydown = e => { if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey && e.target.value)) { e.preventDefault(); selectManualCode(); } };
+$("manualSelectAll").onclick = () => { const c = manualContext; if (!c || c.request || c.available.length > 1000) return; c.selected = new Set(c.available); renderManualPicks(); };
+$("manualClear").onclick = () => { if (!manualContext || manualContext.request) return; manualContext.selected.clear(); renderManualPicks(); };
+$("manualReason").oninput = previewManual; $("manualConfirm").onchange = previewManual;
+$("manualDialog").addEventListener("cancel", e => { if (manualSaving) e.preventDefault(); });
+$("manualForm").onsubmit = async e => {
+  e.preventDefault(); previewManual();
+  const c = manualContext; if (!c || $("manualSave").disabled || c.uid !== me?.id || c.practice !== practice) return;
+  if (!c.request) c.request = { p_dia: c.day, p_practica: c.practice, p_lista_id: c.listId,
+    p_lecturas: [...c.selected].sort().map(folio => ({ id: crypto.randomUUID(), folio })), p_motivo: $("manualReason").value.trim(), p_confirmar: true };
+  manualSaving = true;
+  const fields = [...$("manualForm").querySelectorAll("input,button")]; fields.forEach(x => { x.disabled = true; });
+  $("manualMsg").textContent = "Registrando entregas…";
+  try {
+    await online();
+    const result = await rpc("registrar_entregas_almacen", c.request);
+    if (!Listas.validManualReply(c.request.p_lecturas, result)) throw { code: "respuesta_incompleta" };
+    if (c.uid !== me?.id || c.practice !== practice) return;
+    const count = state => result.filter(x => x.estado === state).length;
+    $("manualDialog").close(); filter = ""; await loadBoard();
+    notice("Entrega de Almacén registrada: " + count("aplicada") + ". Ya registrados: " + count("duplicada") + "." + (count("anulada") ? " Capturas anuladas después: " + count("anulada") + ". No se volvieron a aplicar." : "") + " La captura quedó a tu cuenta de administrador.");
+  } catch (error) {
+    const definite = error?.code === "P0001" || error?.code === "42501";
+    $("manualMsg").textContent = definite ? why(error) : "No se pudo confirmar la respuesta. Reintenta la misma captura: no se duplicará. También puedes cerrar y revisar el tablero antes de volver a seleccionar.";
+    if (definite) c.request = null;
+  } finally {
+    manualSaving = false;
+    if (!c.request) fields.forEach(x => { x.disabled = false; });
+    $("manualCancel").disabled = false; previewManual();
+  }
+};
+
 $("goalBtn").onclick = () => {
   const m = board && board.meta;
   $("goalTotal").value = m ? m.total : ""; $("goalTime").value = m ? m.limite : ""; $("goalAlert").value = m ? m.alerta_min : ALERT_MIN;
