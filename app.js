@@ -11,7 +11,8 @@ const PICK = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[0-9]+$/; // La misma regla que usa e
 const FINAL = ["aplicada", "duplicada", "espera", "rechazada", "descartada"];
 const TAGS = { aplicada: ["Subida", "ok"], duplicada: ["Ya estaba", "wait"], espera: ["No entregado", "bad"],
   rechazada: ["Rechazada", "bad"], descartada: ["Descartada", "bad"], deshecha: ["Deshecha", "wait"] };
-const isWaiting = m => / no lo ha entregado/.test(m || ""); // Mensaje del servidor cuando falta la etapa anterior.
+const isHeld = m => m?.startsWith("Solicitud de cancelación pendiente.");
+const isWaiting = m => isHeld(m) || / no lo ha entregado/.test(m || "");
 const ALERT_MIN = 15; // Se usa mientras no haya una meta guardada.
 const { finalOf, isDone, stateOf, pace, waited } = Reportes;
 const OLD_MS = 5 * 60 * 1000, BACKUP_MS = 24 * 60 * 60 * 1000;
@@ -27,6 +28,7 @@ let day = "", today = "", board = null, boardReq = 0, filter = "", fixing = null
 let repDay = "", report = null, repReq = 0;
 let listContext = null, listSaving = false;
 let manualContext = null, manualSaving = false;
+let cancelContext = null, cancelSaving = false;
 let audio = null, torch = null, camOn = false, touched = Date.now(), checked = 0, swReg = null, updating = false, closing = false;
 
 const fmt = (t, full) => new Date(t).toLocaleString("es-MX", { timeZone: TZ, hour: "2-digit", minute: "2-digit", ...(full ? { day: "2-digit", month: "2-digit" } : {}) });
@@ -183,6 +185,7 @@ function setMode(p) {
   if (p === practice) return;
   practice = p; store("sessionStorage", "modoTurno", p ? "practica" : "operacion");
   board = null; boardReq++; filter = ""; day = ""; repDay = ""; report = null; repReq++; $("repMsg").textContent = ""; $("repList").replaceChildren(); shown = ""; $("resetMsg").textContent = ""; notice("");
+  $("scanCancelMsg").hidden = $("scanCancelRows").hidden = true; $("scanCancelRows").replaceChildren();
   result("", "Listo para escanear", p ? "Estás en Práctica." : "Estás en Operación, con pedidos reales.");
   route(); renderScan();
 }
@@ -296,7 +299,7 @@ async function sendOne(id) {
   if (x.estado === "rechazada" && shown !== id) { feedback("err"); notice(r.codigo + ": " + x.mensaje + ". Avisa al supervisor."); }
   if (shown === id) {
     const kind = x.estado === "aplicada" ? "ok" : missing || x.estado === "rechazada" || x.estado === "descartada" ? "err" : "dup";
-    result(kind, r.codigo, x.mensaje + "." + (x.estado === "espera" ? " Pide que lo escaneen. No tienes que volver a escanearlo." : ""), kind === "ok");
+    result(kind, r.codigo, x.mensaje + "." + (x.estado === "espera" && !isHeld(x.mensaje) ? " Pide que lo escaneen. No tienes que volver a escanearlo." : ""), kind === "ok");
   }
   return "ok";
 }
@@ -327,10 +330,10 @@ async function checkWaiting(only) {
         const changed = x.estado !== r.estado;
         r = { ...r, estado: x.estado, mensaje: x.mensaje, confirmada: Date.now() };
         await Local.put(r); recs.set(id, r);
-        if (!changed) return;
-        const good = x.estado === "aplicada", text = good ? "Ya lo entregaron. " + x.mensaje : x.mensaje;
-        feedback(good ? "ok" : "dup");
-        if (shown === id) result(good ? "ok" : "dup", r.codigo, text + ".", true); else notice(r.codigo + ": " + text + ".");
+        if (!changed && !isHeld(x.mensaje)) return;
+        const kind = x.estado === "aplicada" ? "ok" : x.estado === "duplicada" ? "dup" : "err";
+        feedback(kind);
+        if (shown === id) result(kind, r.codigo, x.mensaje + ".", true); else notice(r.codigo + ": " + x.mensaje + ".");
       });
     }
   } catch { /* Se revisará otra vez cuando haya conexión. */ }
@@ -383,7 +386,9 @@ function renderScan() {
     seen.add(r.codigo); return true;
   }).slice(0, 10);
   $("recent").replaceChildren(...list.map(r => {
-    const li = el("li"), [t, cls] = r.local === "pendiente" ? (r.mensaje ? ["No se pudo subir", "bad"] : ["Falta subir", "wait"]) : TAGS[r.estado] || ["Subida", "ok"];
+    const li = el("li"), [t, cls] = r.local === "pendiente" ? (r.mensaje ? ["No se pudo subir", "bad"] : ["Falta subir", "wait"])
+      : r.mensaje?.startsWith("Pick cancelado.") ? ["Cancelado", "bad"]
+        : isHeld(r.mensaje) ? ["Solicitud pendiente", "bad"] : TAGS[r.estado] || ["Subida", "ok"];
     li.append(el("strong", r.codigo), el("span", fmt(r.leida) + " · " + t, "tag " + cls)); return li;
   }));
   $("emptyRecent").hidden = list.length > 0;
@@ -476,13 +481,14 @@ function renderGoal(current, live, now) {
   $("goalText").textContent = parts.join(" ");
 }
 function renderBoard() {
-  $("dayInput").value = day || today; $("exportBtn").disabled = !board || (!board.picks.length && !board.lista?.folios.length);
+  $("dayInput").value = day || today; $("exportBtn").disabled = !board || (!board.picks.length && !board.lista?.folios.length && !board.cancelaciones?.length);
   if (!board) {
     $("closedDayText").textContent = "Cargando cierres…";
     $("closedDayBtn").disabled = $("pasteListBtn").disabled = true;
     $("planSummary").textContent = "Cargando lista…"; $("planAudit").textContent = "";
     $("missingListBtn").hidden = true;
     $("manualAlmacenBtn").hidden = true;
+    $("cancelBox").hidden = true; $("cancelRows").replaceChildren();
     $("progressText").textContent = "Cargando…"; $("progress").value = 0;
     for (const id of ["flow", "cols", "rows", "fixes", "review"]) $(id).replaceChildren();
     $("reviewBox").hidden = $("goalBox").hidden = $("lateBtn").hidden = true;
@@ -499,17 +505,20 @@ function renderBoard() {
   $("closedDayText").textContent = hasClosures
     ? (practice ? "Cerrados en Práctica: " : selectedDay === today ? "Cerrados hoy: " : "Cerrados el " + selectedDay + ": ") + picks.filter(closedOnDay).length
     : "No se pudieron cargar los cierres del día. Vuelve a actualizar.";
-  const plan = Listas.stats(board.lista, picks);
+  const cancelled = Reportes.cancelledFolios(board);
+  const plan = Listas.stats(board.lista, picks, cancelled);
+  const cancelledInList = (board.lista?.folios.length || 0) - plan.total;
   $("planTitle").textContent = "Lista esperada · " + (practice ? "Práctica · " : "") + selectedDay;
   $("planSummary").textContent = board.lista ? plan.total + " esperados · " + plan.closed + " cerrados · " + plan.open + " abiertos · " + plan.missing.length + " sin escanear"
     : "Pega los folios de Odoo para saber cuáles faltan por escanear.";
+  if (cancelledInList) $("planSummary").textContent += " · " + cancelledInList + " cancelados";
   $("planAudit").textContent = board.lista ? "Lista actualizada por " + board.lista.quien + " · " + fmt(board.lista.en, true) : "";
   $("pasteListBtn").disabled = !live || !("lista" in board);
   $("pasteListBtn").hidden = !live;
   $("missingListBtn").hidden = !plan.missing.length;
   $("missingListBtn").setAttribute("aria-pressed", filter === "sin_escanear");
   $("manualAlmacenBtn").hidden = me?.rol !== "admin" || !live;
-  $("manualAlmacenBtn").disabled = !board.lista || !Listas.pendingAlmacen(board.lista, picks).length;
+  $("manualAlmacenBtn").disabled = !board.lista || !Listas.pendingAlmacen(board.lista, picks, blockedFolios()).length;
   const alertMin = board.meta ? board.meta.alerta_min : ALERT_MIN, isLate = p => live && waited(p, now) > alertMin;
   const late = picks.filter(isLate).length, count = {}, oldest = {}, lateIn = {};
   $("goalBox").hidden = false; renderGoal(current, live, now);
@@ -536,6 +545,7 @@ function renderBoard() {
 
   $("cols").replaceChildren(...["Folio", "Apertura", "Estado", ...steps.map(e => e.nombre)].map(t => el("th", t)));
   const q = canon($("search").value);
+  renderCancellations(live, q);
   const shown = picks.filter(p => (!filter || (filter === "tarde" ? isLate(p) : filter === "cerrados_dia" ? closedOnDay(p) : groupOf(p) === filter)) && (!q || canon(p.folio).includes(q)));
   const missing = !filter || filter === "sin_escanear" ? plan.missing.filter(code => !q || code.includes(q)) : [];
   $("rows").replaceChildren(...shown.map(p => {
@@ -596,10 +606,10 @@ async function resetPractice() {
 }
 
 // ------------------------------------------------------------ Reportes
-async function online() {
+async function online(offlineMessage = "Necesitas internet para ver o descargar reportes") {
   const s = await session();
   if (s === "login") throw { code: "P0001", message: "Tu sesión terminó. Toca tu clave y vuelve a entrar" };
-  if (s !== "ok") throw { code: "P0001", message: "Necesitas internet para ver o descargar reportes" };
+  if (s !== "ok") throw { code: "P0001", message: offlineMessage };
 }
 async function loadBackupInfo() {
   $("backupBox").hidden = !me || me.rol !== "admin";
@@ -673,6 +683,8 @@ function renderReport() {
   rows("repPeople", r.personas.map(p => [p.clave, p.etapa, p.lecturas, fmt(p.primera, true), fmt(p.ultima, true)]));
   const names = Object.fromEntries(r.etapas.map(e => [e.id, e.estado])), open = [...r.anteriores, ...r.picks].filter(p => !isDone(p));
   rows("repOpen", open.map(p => [p.folio, r.practica ? "Práctica" : p.dia, names[stateOf(p)]]));
+  $("repCancelBox").hidden = !r.cancelaciones?.length;
+  rows("repCancelRows", Reportes.cancellationRows(r, t => fmt(t, true)));
   $("repNoOpen").hidden = open.length > 0;
   $("repNoOpen").textContent = r.pendientes_completos === true ? "No hay picks pendientes de cerrar." : "Esta copia no incluye todos los pendientes acumulados.";
 }
@@ -921,7 +933,7 @@ function renderManualPicks() {
 $("manualAlmacenBtn").onclick = () => {
   if (me?.rol !== "admin" || !board?.lista || (day && day !== today)) return;
   manualContext = { uid: me.id, day: today, practice, listId: board.lista.id,
-    available: Listas.pendingAlmacen(board.lista, board.picks), selected: new Set(), request: null };
+    available: Listas.pendingAlmacen(board.lista, board.picks, blockedFolios()), selected: new Set(), request: null };
   $("manualForm").querySelectorAll("input,button").forEach(x => { x.disabled = false; });
   $("manualCode").value = $("manualReason").value = $("manualMsg").textContent = $("manualCodeMsg").textContent = "";
   $("manualConfirm").checked = false;
@@ -969,6 +981,139 @@ $("manualForm").onsubmit = async e => {
     $("manualCancel").disabled = false; previewManual();
   }
 };
+
+// ------------------------------------------------------------ Cancelaciones
+function blockedFolios() {
+  return new Set((board.cancelaciones || []).filter(c => !c.rechazada_en).map(c => c.folio));
+}
+function renderCancellations(live, query) {
+  const list = board.cancelaciones;
+  $("cancelBox").hidden = !Array.isArray(list);
+  if (!Array.isArray(list)) return;
+  $("cancelPickBtn").hidden = !live || isFloor();
+  const requests = list.filter(Reportes.needsDecision).length;
+  const returns = list.filter(c => c.registrada_en && !c.resolucion).length;
+  $("cancelSummary").textContent = list.length ? requests + " solicitudes por revisar · " + returns + " cancelaciones por resolver" : "No hay cancelaciones para esta vista.";
+  const focused = document.activeElement?.dataset.cancelAction;
+  $("cancelRows").replaceChildren(...list.filter(c => !query || c.folio.includes(query)).map(c => {
+    const li = el("li");
+    li.append(el("strong", c.folio), el("p", Reportes.cancellationStatus(c) + " · " + Reportes.cancellationStage(c)));
+    if (c.solicitada_en) li.append(el("p", "Solicitó " + c.solicitada_por + " · " + fmt(c.solicitada_en, true) + " · " + c.motivo_solicitud, "muted"));
+    if (c.registrada_en) li.append(el("p", "Confirmó " + c.registrada_por + " · " + fmt(c.registrada_en, true) + " · " + c.motivo, "muted"));
+    if (c.rechazada_en) li.append(el("p", "Rechazó " + c.rechazada_por + " · " + fmt(c.rechazada_en, true) + " · " + c.motivo_rechazo, "muted"));
+    if (c.resuelta_en) li.append(el("p", "Resolvió " + c.resuelta_por + " · " + fmt(c.resuelta_en, true), "muted"));
+    if (live && !isFloor() && !c.rechazada_en && !c.resolucion) {
+      const actions = el("div", undefined, "row");
+      const options = Reportes.needsDecision(c)
+        ? [["confirmar", "Confirmar cancelación"], ["rechazar", "Rechazar solicitud"]]
+        : [["resolver", "Registrar resolución"]];
+      for (const [action, label] of options) {
+        const b = el("button", label); b.type = "button"; b.dataset.cancelAction = c.id + "-" + action;
+        b.onclick = () => openCancellation(action, c); actions.append(b);
+      }
+      li.append(actions);
+    }
+    return li;
+  }));
+  if (focused) [...$("cancelRows").querySelectorAll("button")].find(b => b.dataset.cancelAction === focused)?.focus({ preventScroll: true });
+}
+const CANCEL_ACTIONS = {
+  solicitar: ["Solicitar cancelación", "solicitar_cancelacion", "Separa la mercancía y avisa al supervisor. Las nuevas lecturas quedarán en espera hasta que revise la solicitud.", "Confirmo el folio y que se debe revisar antes de continuar."],
+  confirmar: ["Confirmar cancelación", "registrar_cancelacion", "Avisa al área que tiene el pick para detener el empaque y la salida.", "Confirmo que este pedido ya se canceló en Odoo o en el canal de venta."],
+  rechazar: ["Rechazar solicitud", "rechazar_solicitud_cancelacion", "Las lecturas en espera se podrán aplicar al liberar el proceso.", "Confirmo que el pick puede continuar."],
+  resolver: ["Registrar resolución", "resolver_cancelacion", "Si ya salió, conserva el caso pendiente hasta confirmar el regreso físico.", "Confirmo que verifiqué qué pasó con la mercancía."]
+};
+function openCancellation(action, item) {
+  if (action === "solicitar") {
+    if (!["almacen", "inventarios"].includes(me?.rol)) return;
+  } else if (!["supervisor", "admin"].includes(me?.rol) || (day && day !== today)) return;
+  const [label, , instruction, confirmation] = CANCEL_ACTIONS[action];
+  cancelContext = { action, item, uid: me.id, practice, day: today, request: null };
+  $("cancelTitle").textContent = action === "confirmar" && !item ? "Registrar cancelación" : label;
+  $("cancelMode").textContent = (practice ? "PRÁCTICA" : "OPERACIÓN") + (item ? " · " + item.folio : "");
+  $("cancelInstruction").textContent = instruction;
+  $("cancelConfirmText").textContent = confirmation;
+  $("cancelFolioWrap").hidden = !!item;
+  $("cancelReasonWrap").hidden = action === "resolver";
+  $("cancelResolutionWrap").hidden = action !== "resolver";
+  $("cancelForm").reset(); $("cancelMsg").textContent = "";
+  if (action === "confirmar" && item) $("cancelReason").value = item.motivo_solicitud;
+  previewCancellation(); $("cancelDialog").showModal();
+}
+function previewCancellation() {
+  const c = cancelContext; if (!c) return;
+  const parsed = Listas.parse($("cancelFolio").value);
+  const folio = c.item?.folio || (parsed.folios.length === 1 && !parsed.invalid.length ? parsed.folios[0] : "");
+  const reason = $("cancelReason").value.trim();
+  const resolution = $("cancelResolution").value;
+  const ready = !!folio && $("cancelConfirm").checked && (c.action === "resolver" ? !!resolution : reason.length >= 5 && reason.length <= 200);
+  for (const x of $("cancelForm").querySelectorAll("input,select")) x.disabled = cancelSaving || !!c.request;
+  $("cancelClose").disabled = cancelSaving;
+  $("cancelSave").disabled = cancelSaving || (!c.request && !ready);
+  $("cancelSave").textContent = c.request ? "Reintentar la misma captura" : CANCEL_ACTIONS[c.action][0];
+  return { folio, reason, resolution };
+}
+$("requestCancelBtn").onclick = () => openCancellation("solicitar");
+$("cancelPickBtn").onclick = () => openCancellation("confirmar");
+$("cancelForm").addEventListener("input", previewCancellation);
+$("cancelDialog").addEventListener("cancel", e => { if (cancelSaving) e.preventDefault(); });
+$("cancelForm").onsubmit = async e => {
+  e.preventDefault();
+  const c = cancelContext, values = previewCancellation();
+  if (!c || $("cancelSave").disabled || c.uid !== me?.id || c.practice !== practice) return;
+  if (!c.request) {
+    const base = { p_id: c.item?.id || crypto.randomUUID(), p_practica: c.practice };
+    const registration = { ...base, p_folio: values.folio, p_motivo: values.reason };
+    switch (c.action) {
+      case "solicitar": c.request = registration; break;
+      case "confirmar": c.request = { ...registration, p_dia: c.day, p_confirmar: true }; break;
+      case "rechazar": c.request = { ...base, p_motivo: values.reason, p_confirmar: true }; break;
+      case "resolver": c.request = { ...base, p_resolucion: values.resolution, p_confirmar: true }; break;
+    }
+  }
+  cancelSaving = true; previewCancellation(); $("cancelMsg").textContent = "Guardando…";
+  try {
+    await online("Se necesita internet para registrar la cancelación.");
+    const x = await rpc(CANCEL_ACTIONS[c.action][1], c.request);
+    if (x?.id !== c.request.p_id || x.folio !== values.folio) throw { code: "respuesta_incompleta" };
+    $("cancelDialog").close();
+    if (c.action === "solicitar") await loadFloorCancellations(); else await loadBoard();
+    const message = {
+      solicitar: "Solicitud enviada. Avisa al supervisor y separa el pick.",
+      confirmar: "Cancelación registrada. Confirma qué pasó con la mercancía en Cancelaciones.",
+      rechazar: "Solicitud rechazada. Se liberaron las lecturas en espera.",
+      resolver: "Resolución registrada."
+    };
+    notice(x.folio + " · " + message[c.action]);
+  } catch (error) {
+    const definite = error?.code === "P0001" || error?.code === "42501";
+    $("cancelMsg").textContent = definite ? why(error) : "No llegó la confirmación. Reintenta la misma captura o revisa el estado del folio.";
+    if (definite) c.request = null;
+  } finally {
+    cancelSaving = false; previewCancellation();
+  }
+};
+async function loadFloorCancellations() {
+  const btn = $("checkCancellationsBtn"), msg = $("scanCancelMsg"), list = $("scanCancelRows");
+  if (btn.disabled || !["almacen", "inventarios"].includes(me?.rol)) return;
+  const p = practice, uid = me.id;
+  btn.disabled = true; list.hidden = msg.hidden = false; list.replaceChildren(); msg.textContent = "Consultando…";
+  try {
+    await online("Se necesita internet para consultar las cancelaciones.");
+    const rows = await rpc("cancelaciones_pendientes", { p_practica: p });
+    if (p !== practice || uid !== me?.id) return;
+    msg.textContent = rows.length ? "Actualizado a las " + fmt(Date.now()) : "No hay cancelaciones pendientes ni movimientos de hoy.";
+    list.replaceChildren(...rows.map(c => {
+      const li = el("li");
+      li.append(el("strong", c.folio), el("p", Reportes.cancellationStatus(c) + " · " + Reportes.cancellationStage(c)));
+      if (c.motivo_rechazo) li.append(el("p", c.motivo_rechazo, "muted"));
+      return li;
+    }));
+  } catch (error) {
+    if (p === practice && uid === me?.id) msg.textContent = why(error);
+  } finally { btn.disabled = false; }
+}
+$("checkCancellationsBtn").onclick = loadFloorCancellations;
 
 $("goalBtn").onclick = () => {
   const m = board && board.meta;

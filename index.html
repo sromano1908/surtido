@@ -83,12 +83,25 @@
       <span class="inline"><input id="scanInput" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="none" maxlength="120"><button id="typeBtn" type="button" aria-pressed="false">Teclado</button></span>
     </label></form>
     <button id="undoBtn" type="button" disabled>Deshacer última lectura</button>
+    <div class="plan-box">
+      <div class="row">
+        <button id="requestCancelBtn" type="button">Solicitar cancelación</button>
+        <button id="checkCancellationsBtn" type="button">Consultar cancelaciones</button>
+      </div>
+      <p id="scanCancelMsg" class="muted" role="status" hidden></p>
+      <ul id="scanCancelRows" class="cancel-list" hidden></ul>
+    </div>
     <div><strong>Tus últimas lecturas en este teléfono</strong><ul id="recent"></ul><p id="emptyRecent" class="muted">Aquí verás si cada lectura ya se subió.</p></div>
   </section>
 
   <section id="v-tablero" hidden>
     <div class="row"><h2 id="boardTitle">Avance</h2><label id="dayWrap">Día <input id="dayInput" type="date"></label></div>
     <button id="closedDayBtn" class="daily-closed" type="button" aria-pressed="false" disabled><strong id="closedDayText">Cargando cierres…</strong><span>Incluye picks abiertos en días anteriores. Toca para verlos.</span></button>
+    <section id="cancelBox" class="plan-box" aria-labelledby="cancelHeading" hidden>
+      <div class="row"><h3 id="cancelHeading">Cancelaciones</h3><button id="cancelPickBtn" type="button" hidden>Registrar cancelación</button></div>
+      <p id="cancelSummary" class="muted"></p>
+      <ul id="cancelRows" class="cancel-list"></ul>
+    </section>
     <div id="planBox" class="plan-box">
       <div><strong id="planTitle">Lista esperada del día</strong><p id="planSummary" class="muted"></p><p id="planAudit" class="muted"></p></div>
       <button id="pasteListBtn" type="button">Pegar lista de hoy</button>
@@ -153,6 +166,13 @@
       <h2>Pendientes de cerrar</h2>
       <div class="scroll"><table><thead><tr><th>Folio</th><th>Día</th><th>Estado</th></tr></thead><tbody id="repOpen"></tbody></table></div>
       <p id="repNoOpen" class="muted">No hay picks pendientes de cerrar.</p>
+      <section id="repCancelBox" hidden>
+        <h2>Cancelaciones</h2>
+        <div class="scroll"><table>
+          <thead><tr><th>Folio</th><th>Última etapa</th><th>Solicitada</th><th>Solicitó</th><th>Motivo de solicitud</th><th>Estado</th><th>Revisada</th><th>Revisó</th><th>Motivo de revisión</th><th>Resuelta</th><th>Resolvió</th></tr></thead>
+          <tbody id="repCancelRows"></tbody>
+        </table></div>
+      </section>
     </div>
     <div id="backupBox" class="goal noprint" hidden>
       <div><strong>Respaldo completo</strong><p id="backupText"></p></div>
@@ -189,6 +209,7 @@
         <tr><td>Amarillo</td><td>Ya estaba registrado</td><td>No se contó otra vez. No hay que hacer nada.</td></tr>
         <tr><td>Amarillo</td><td>Ya la escaneaste y falta subirla</td><td>No se guardó otra lectura. Conecta el teléfono a internet.</td></tr>
         <tr><td>Rojo</td><td>Almacén no lo ha entregado</td><td>Avisa a almacén. Cuando lo escanee y se suba la lectura, el pick se cerrará solo.</td></tr>
+        <tr><td>Rojo</td><td>Pick cancelado</td><td>Detén el empaque o la salida, aparta la mercancía y avisa al supervisor.</td></tr>
         <tr><td>Rojo</td><td>Ese código no parece un pick</td><td>No se guardó. Escanea el código del pick, no el del producto ni el de la guía.</td></tr>
         <tr><td>Rojo</td><td>No se guardó</td><td>No sigas escaneando. Revisa el espacio libre del teléfono y avisa al supervisor.</td></tr>
         </tbody>
@@ -214,6 +235,13 @@
         <li><strong>Atrasados:</strong> llevan abiertos más minutos que el límite de la alerta.</li>
         <li><strong>Meta y ritmo:</strong> sólo sirven si hay una hora de colecta al día. Si hay varias, no los uses para tomar decisiones.</li>
       </ul>
+      <h3>Si se cancela un pedido</h3>
+      <ol>
+        <li>Almacén o Etiquetado, desde la pantalla de Empacado, toca <strong>Solicitar cancelación</strong>, indica el folio y el motivo, y separa la mercancía.</li>
+        <li>El supervisor revisa <strong>Tablero → Cancelaciones</strong>. Confirma la cancelación tras validarla en Odoo o en el canal de venta, o rechaza la solicitud para liberar las lecturas en espera.</li>
+        <li>Avisa a quien tiene la mercancía para detener la salida y separarla. Si el paquete ya salió, gestiona la devolución con el canal y deja el caso pendiente.</li>
+        <li>En <strong>Cancelaciones</strong>, confirma cuando Almacén reciba la mercancía o cuando hayas comprobado que no se apartó producto.</li>
+      </ol>
       <h3>Reportes y respaldos</h3>
       <ul>
         <li><strong>Descargar Excel:</strong> todas las cuentas activas pueden hacerlo. En Operación descarga el día elegido; en Práctica, todas las pruebas. La hoja Explicación dice qué significa cada dato.</li>
@@ -283,6 +311,21 @@
   <p id="listMsg" class="error" role="alert"></p>
   <button id="listSave" type="submit" class="primary" disabled>Revisar y guardar</button>
   <button type="button" data-close>Cancelar</button>
+</form></dialog>
+
+<dialog id="cancelDialog" aria-labelledby="cancelTitle"><form id="cancelForm">
+  <h2 id="cancelTitle">Registrar cancelación</h2>
+  <p id="cancelMode" class="notice"></p>
+  <p id="cancelInstruction"></p>
+  <label id="cancelFolioWrap">Folio del pick<input id="cancelFolio" maxlength="120" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+  <label id="cancelReasonWrap">Motivo<input id="cancelReason" minlength="5" maxlength="200" autocomplete="off"></label>
+  <label id="cancelResolutionWrap" hidden>Qué pasó con la mercancía
+    <select id="cancelResolution"><option value="">Elige una opción</option><option value="devuelto">Almacén recibió la mercancía</option><option value="sin_producto">No se apartó mercancía</option></select>
+  </label>
+  <label class="manual-confirm"><input id="cancelConfirm" type="checkbox" required><span id="cancelConfirmText"></span></label>
+  <p id="cancelMsg" class="error" role="alert"></p>
+  <button id="cancelSave" class="primary" type="submit" disabled>Registrar cancelación</button>
+  <button id="cancelClose" type="button" data-close>Volver</button>
 </form></dialog>
 
 <dialog id="manualDialog" aria-labelledby="manualTitle"><form id="manualForm">

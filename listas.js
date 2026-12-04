@@ -18,18 +18,18 @@ window.Listas = (() => {
   function merge(board) {
     return [...new Map([...(board.picks || []), ...(board.cierres_dia || []), ...(board.lista_picks || [])].map(p => [p.folio, p])).values()];
   }
-  function stats(list, picks) {
+  function stats(list, picks, cancelled = new Set()) {
     const byCode = new Map(picks.map(p => [p.folio, p]));
-    const codes = list?.folios || [];
+    const codes = (list?.folios || []).filter(code => !cancelled.has(code));
     const scanned = codes.filter(code => { const p = byCode.get(code); return p && Object.keys(p.lecturas).length; });
     const closed = scanned.filter(code => { const p = byCode.get(code); return !!p.lecturas[p.etapas[p.etapas.length - 1]]; });
     const scannedCodes = new Set(scanned);
     return { total: codes.length, scanned: scanned.length, closed: closed.length,
       open: scanned.length - closed.length, missing: codes.filter(code => !scannedCodes.has(code)) };
   }
-  function pendingAlmacen(list, picks) {
+  function pendingAlmacen(list, picks, cancelled = new Set()) {
     const byCode = new Map(picks.map(p => [p.folio, p]));
-    return (list?.folios || []).filter(code => !byCode.get(code)?.lecturas.almacen);
+    return (list?.folios || []).filter(code => !cancelled.has(code) && !byCode.get(code)?.lecturas.almacen);
   }
   function validManualReply(request, response) {
     if (!Array.isArray(response) || response.length !== request.length) return false;
