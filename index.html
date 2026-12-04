@@ -237,7 +237,7 @@
       </ul>
       <h3>Si se cancela un pedido</h3>
       <ol>
-        <li>Almacén o Etiquetado, desde la pantalla de Empacado, toca <strong>Solicitar cancelación</strong>, indica el folio y el motivo, y separa la mercancía.</li>
+        <li>Almacén o Etiquetado, desde la pantalla de Empacado, toca <strong>Solicitar cancelación</strong>. Escanea el pick con Zebra o con la cámara, elige el motivo y separa la mercancía.</li>
         <li>El supervisor revisa <strong>Tablero → Cancelaciones</strong>. Confirma la cancelación tras validarla en Odoo o en el canal de venta, o rechaza la solicitud para liberar las lecturas en espera.</li>
         <li>Avisa a quien tiene la mercancía para detener la salida y separarla. Si el paquete ya salió, gestiona la devolución con el canal y deja el caso pendiente.</li>
         <li>En <strong>Cancelaciones</strong>, confirma cuando Almacén reciba la mercancía o cuando hayas comprobado que no se apartó producto.</li>
@@ -317,7 +317,31 @@
   <h2 id="cancelTitle">Registrar cancelación</h2>
   <p id="cancelMode" class="notice"></p>
   <p id="cancelInstruction"></p>
-  <label id="cancelFolioWrap">Folio del pick<input id="cancelFolio" maxlength="120" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+  <div id="cancelFolioWrap" class="stack">
+    <label for="cancelFolio">Escanea con Zebra o captura el folio del pick</label>
+    <div class="inline">
+      <input id="cancelFolio" maxlength="120" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="none" aria-describedby="cancelFolioMsg">
+      <button id="cancelTypeBtn" type="button" aria-pressed="false">Teclado</button>
+    </div>
+    <p id="cancelFolioMsg" class="muted" role="status" hidden></p>
+    <div id="cancelCam" class="cam cancel-camera" hidden>
+      <video id="cancelVideo" playsinline muted></video><div class="aim" aria-hidden="true"></div>
+      <div class="row"><button id="cancelTorchBtn" type="button" aria-pressed="false" hidden>Linterna</button><button id="cancelCamStop" type="button">Cerrar cámara</button></div>
+    </div>
+    <button id="cancelCamBtn" type="button">Escanear con cámara</button>
+    <p id="cancelCamMsg" class="muted" role="status" hidden></p>
+  </div>
+  <label id="cancelRequestReasonWrap" hidden>Motivo de la solicitud
+    <select id="cancelRequestReason">
+      <option value="">Elige un motivo</option>
+      <option>Cancelación informada</option>
+      <option>Pedido duplicado</option>
+      <option>Error en el pedido</option>
+      <option>Producto faltante</option>
+      <option>Producto dañado</option>
+      <option>Otro motivo</option>
+    </select>
+  </label>
   <label id="cancelReasonWrap">Motivo<input id="cancelReason" minlength="5" maxlength="200" autocomplete="off"></label>
   <label id="cancelResolutionWrap" hidden>Qué pasó con la mercancía
     <select id="cancelResolution"><option value="">Elige una opción</option><option value="devuelto">Almacén recibió la mercancía</option><option value="sin_producto">No se apartó mercancía</option></select>

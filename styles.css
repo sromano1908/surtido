@@ -116,6 +116,9 @@ button{touch-action:manipulation}
 .cam{position:relative;display:grid;gap:8px}
 .cam video{width:100%;height:min(44vh,360px);object-fit:cover;border-radius:12px;background:#000}
 .aim{position:absolute;left:8%;right:8%;top:min(22vh,180px);border-top:3px solid #ffcf70;pointer-events:none}
+.cancel-camera video{height:min(30vh,250px)}
+.cancel-camera .aim{top:min(15vh,125px)}
+#cancelFolioMsg,#cancelCamMsg{margin:0}
 .review{display:grid;gap:10px;padding:16px;border-radius:12px;background:var(--warn-bg);color:var(--warn)}
 .review table{background:var(--surface);color:var(--fg)}
 .review>*{min-width:0}

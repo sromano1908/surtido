@@ -29,7 +29,7 @@ let repDay = "", report = null, repReq = 0;
 let listContext = null, listSaving = false;
 let manualContext = null, manualSaving = false;
 let cancelContext = null, cancelSaving = false;
-let audio = null, torch = null, camOn = false, touched = Date.now(), checked = 0, swReg = null, updating = false, closing = false;
+let audio = null, camera = null, touched = Date.now(), checked = 0, swReg = null, updating = false, closing = false;
 
 const fmt = (t, full) => new Date(t).toLocaleString("es-MX", { timeZone: TZ, hour: "2-digit", minute: "2-digit", ...(full ? { day: "2-digit", month: "2-digit" } : {}) });
 const canon = v => String(v || "").normalize("NFKC").trim().toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -211,7 +211,7 @@ const undoable = () => {
   const r = mine().find(x => x.practica === practice && x.estado !== "deshecha");
   return r && (r.local === "pendiente" || r.estado === "aplicada" || r.estado === "espera") ? r : null;
 };
-function focusScan() { if (phase === "app" && view() === "escanear" && !camOn && !document.querySelector("dialog[open]")) $("scanInput").focus({ preventScroll: true }); }
+function focusScan() { if (phase === "app" && view() === "escanear" && !camera && !document.querySelector("dialog[open]")) $("scanInput").focus({ preventScroll: true }); }
 
 // Guarda de una en una. Sólo muestra "Guardado" cuando la lectura ya quedó en el teléfono.
 function capture(raw) {
@@ -412,25 +412,53 @@ async function renderAccount() {
 }
 
 // ------------------------------------------------------------ Cámara
+const floorCamera = {
+  panel: $("cam"), video: $("video"), open: $("camBtn"), close: $("camStop"),
+  lamp: $("torchBtn"), message: $("camMsg"), input: $("scanInput")
+};
+const cancelCamera = {
+  panel: $("cancelCam"), video: $("cancelVideo"), open: $("cancelCamBtn"), close: $("cancelCamStop"),
+  lamp: $("cancelTorchBtn"), message: $("cancelCamMsg"), input: $("cancelFolio")
+};
 function stopCam() {
-  camOn = false; torch = null; Camara.stop($("video"));
-  $("cam").hidden = true; $("camBtn").hidden = false; $("torchBtn").hidden = true; $("torchBtn").setAttribute("aria-pressed", false);
+  if (!camera) return;
+  const { ui } = camera; camera = null;
+  Camara.stop(ui.video);
+  ui.panel.hidden = true; ui.open.hidden = false; ui.lamp.hidden = true;
+  ui.lamp.setAttribute("aria-pressed", "false");
+  if (ui === cancelCamera) previewCancellation();
 }
-async function startCam() {
-  $("camMsg").hidden = true; $("cam").hidden = false; $("camBtn").hidden = true; camOn = true; $("scanInput").blur();
-  try {
-    let warned = 0;
-    const c = await Camara.start($("video"), isPick, code => {
-      if (code) { capture(code); return; }
-      if (Date.now() - warned > 3000) { warned = Date.now(); shown = ""; result("dup", "Hay varios códigos", "Acerca la cámara a un solo pick."); }
-    });
-    if (c && c.torch) { torch = c.torch; $("torchBtn").hidden = false; }
-  } catch (e) {
-    stopCam(); $("camMsg").hidden = false;
-    $("camMsg").textContent = e && e.name === "NotAllowedError" ? "Permite el uso de la cámara en los ajustes de Chrome. También puedes usar la Zebra o el teclado."
-      : e && e.message === "sin-soporte" ? "Este navegador no puede leer códigos con la cámara. Usa Chrome en Android, la Zebra o el teclado."
-      : "No se pudo abrir la cámara. Cierra otras apps que la estén usando o usa la Zebra.";
-  }
+function bindCamera(ui, accepts, read, multiple) {
+  ui.open.onclick = async () => {
+    stopCam();
+    const active = { ui, torch: null };
+    camera = active; ui.message.hidden = true; ui.panel.hidden = false; ui.open.hidden = true; ui.input.blur();
+    try {
+      let warned = 0;
+      const result = await Camara.start(ui.video, accepts, code => {
+        if (camera !== active) return;
+        if (code) { read(code); return; }
+        if (Date.now() - warned > 3000) { warned = Date.now(); multiple(); }
+      });
+      if (camera === active && result?.torch) { active.torch = result.torch; ui.lamp.hidden = false; }
+    } catch (error) {
+      if (camera !== active) return;
+      stopCam(); ui.message.hidden = false;
+      ui.message.textContent = error?.name === "NotAllowedError" ? "Permite el uso de la cámara en los ajustes de Chrome. También puedes usar la Zebra o el teclado."
+        : error?.message === "sin-soporte" ? "Este navegador no puede leer códigos con la cámara. Usa Chrome en Android, la Zebra o el teclado."
+        : "No se pudo abrir la cámara. Cierra otras apps que la estén usando o usa la Zebra.";
+    }
+  };
+  ui.close.onclick = () => { stopCam(); ui.input.focus({ preventScroll: true }); };
+  ui.lamp.onclick = async () => {
+    const active = camera;
+    if (active?.ui !== ui || !active.torch) return;
+    const on = ui.lamp.getAttribute("aria-pressed") !== "true";
+    try {
+      await active.torch(on);
+      if (camera === active) ui.lamp.setAttribute("aria-pressed", on);
+    } catch { if (camera === active) ui.lamp.hidden = true; }
+  };
 }
 
 // ------------------------------------------------------------ Tablero
@@ -848,12 +876,9 @@ $("modeLive").onclick = () => setMode(false);
 function submitScan() { const v = $("scanInput").value; $("scanInput").value = ""; capture(v); }
 $("scanForm").onsubmit = e => { e.preventDefault(); submitScan(); };
 $("scanInput").onkeydown = e => { if (e.key === "Tab" && !e.shiftKey && $("scanInput").value) { e.preventDefault(); submitScan(); } };
-$("camBtn").onclick = startCam;
-$("camStop").onclick = () => { stopCam(); focusScan(); };
-$("torchBtn").onclick = async () => {
-  const on = $("torchBtn").getAttribute("aria-pressed") !== "true";
-  try { await torch(on); $("torchBtn").setAttribute("aria-pressed", on); } catch { $("torchBtn").hidden = true; }
-};
+bindCamera(floorCamera, isPick, capture, () => {
+  shown = ""; result("dup", "Hay varios códigos", "Acerca la cámara a un solo pick.");
+});
 $("undoBtn").onclick = async () => { $("undoBtn").disabled = true; await undo(); focusScan(); };
 $("typeBtn").onclick = () => {
   const on = $("scanInput").inputMode === "none"; $("scanInput").inputMode = on ? "text" : "none";
@@ -1027,6 +1052,7 @@ function openCancellation(action, item) {
   if (action === "solicitar") {
     if (!["almacen", "inventarios"].includes(me?.rol)) return;
   } else if (!["supervisor", "admin"].includes(me?.rol) || (day && day !== today)) return;
+  stopCam();
   const [label, , instruction, confirmation] = CANCEL_ACTIONS[action];
   cancelContext = { action, item, uid: me.id, practice, day: today, request: null };
   $("cancelTitle").textContent = action === "confirmar" && !item ? "Registrar cancelación" : label;
@@ -1034,29 +1060,73 @@ function openCancellation(action, item) {
   $("cancelInstruction").textContent = instruction;
   $("cancelConfirmText").textContent = confirmation;
   $("cancelFolioWrap").hidden = !!item;
-  $("cancelReasonWrap").hidden = action === "resolver";
+  $("cancelRequestReasonWrap").hidden = action !== "solicitar";
+  $("cancelReasonWrap").hidden = action === "resolver" || action === "solicitar";
   $("cancelResolutionWrap").hidden = action !== "resolver";
   $("cancelForm").reset(); $("cancelMsg").textContent = "";
+  $("cancelFolioMsg").hidden = $("cancelCamMsg").hidden = true;
+  $("cancelFolio").inputMode = "none"; $("cancelTypeBtn").setAttribute("aria-pressed", "false");
   if (action === "confirmar" && item) $("cancelReason").value = item.motivo_solicitud;
   previewCancellation(); $("cancelDialog").showModal();
+  if (!item) $("cancelFolio").focus();
+}
+function parseCancellationFolio(raw) {
+  const parsed = Listas.parse(raw);
+  return parsed.folios.length === 1 && !parsed.invalid.length && !parsed.repeated ? parsed.folios[0] : "";
+}
+function selectCancellationFolio(raw) {
+  const input = $("cancelFolio"), msg = $("cancelFolioMsg"), c = cancelContext;
+  if (!c || c.item || !$("cancelDialog").open || input.disabled || closing) return;
+  const folio = parseCancellationFolio(raw);
+  msg.hidden = false;
+  if (!folio) {
+    msg.className = "error"; msg.textContent = "Ese código no parece un pick. Escanea un solo folio.";
+    input.select();
+    return;
+  }
+  stopCam(); $("cancelCamMsg").hidden = true;
+  input.value = folio; $("cancelConfirm").checked = false;
+  msg.className = "muted"; msg.textContent = "Folio capturado. Revisa el código y el motivo.";
+  previewCancellation();
+  $(c.action === "solicitar" ? "cancelRequestReason" : "cancelReason").focus();
 }
 function previewCancellation() {
   const c = cancelContext; if (!c) return;
-  const parsed = Listas.parse($("cancelFolio").value);
-  const folio = c.item?.folio || (parsed.folios.length === 1 && !parsed.invalid.length ? parsed.folios[0] : "");
-  const reason = $("cancelReason").value.trim();
+  const folio = c.item?.folio || parseCancellationFolio($("cancelFolio").value);
+  const reason = c.action === "solicitar" ? $("cancelRequestReason").value : $("cancelReason").value.trim();
   const resolution = $("cancelResolution").value;
   const ready = !!folio && $("cancelConfirm").checked && (c.action === "resolver" ? !!resolution : reason.length >= 5 && reason.length <= 200);
-  for (const x of $("cancelForm").querySelectorAll("input,select")) x.disabled = cancelSaving || !!c.request;
+  const frozen = cancelSaving || !!c.request;
+  const scanning = camera?.ui === cancelCamera;
+  for (const x of $("cancelForm").querySelectorAll("input,select")) x.disabled = frozen;
+  $("cancelConfirm").disabled = frozen || scanning;
+  $("cancelCamBtn").disabled = $("cancelTypeBtn").disabled = frozen;
   $("cancelClose").disabled = cancelSaving;
-  $("cancelSave").disabled = cancelSaving || (!c.request && !ready);
+  $("cancelSave").disabled = cancelSaving || scanning || (!c.request && !ready);
   $("cancelSave").textContent = c.request ? "Reintentar la misma captura" : CANCEL_ACTIONS[c.action][0];
   return { folio, reason, resolution };
 }
 $("requestCancelBtn").onclick = () => openCancellation("solicitar");
 $("cancelPickBtn").onclick = () => openCancellation("confirmar");
+$("cancelFolio").onkeydown = e => {
+  if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey && e.currentTarget.value)) {
+    e.preventDefault(); selectCancellationFolio(e.currentTarget.value);
+  }
+};
+$("cancelFolio").oninput = () => { $("cancelConfirm").checked = false; $("cancelFolioMsg").hidden = true; };
+$("cancelTypeBtn").onclick = () => {
+  stopCam();
+  const input = $("cancelFolio"), enabled = input.inputMode === "none";
+  input.inputMode = enabled ? "text" : "none"; $("cancelTypeBtn").setAttribute("aria-pressed", enabled);
+  input.blur(); input.focus();
+};
+bindCamera(cancelCamera, raw => !!parseCancellationFolio(raw), selectCancellationFolio, () => {
+  $("cancelCamMsg").hidden = false; $("cancelCamMsg").textContent = "Acerca la cámara a un solo pick.";
+});
+$("cancelCamBtn").addEventListener("click", () => { $("cancelConfirm").checked = false; previewCancellation(); });
 $("cancelForm").addEventListener("input", previewCancellation);
 $("cancelDialog").addEventListener("cancel", e => { if (cancelSaving) e.preventDefault(); });
+$("cancelDialog").addEventListener("close", () => { if (camera?.ui === cancelCamera) stopCam(); focusScan(); });
 $("cancelForm").onsubmit = async e => {
   e.preventDefault();
   const c = cancelContext, values = previewCancellation();
@@ -1071,7 +1141,7 @@ $("cancelForm").onsubmit = async e => {
       case "resolver": c.request = { ...base, p_resolucion: values.resolution, p_confirmar: true }; break;
     }
   }
-  cancelSaving = true; previewCancellation(); $("cancelMsg").textContent = "Guardando…";
+  stopCam(); cancelSaving = true; previewCancellation(); $("cancelMsg").textContent = "Guardando…";
   try {
     await online("Se necesita internet para registrar la cancelación.");
     const x = await rpc(CANCEL_ACTIONS[c.action][1], c.request);

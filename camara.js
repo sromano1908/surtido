@@ -9,10 +9,12 @@ async function start(video, isValid, onCode) {
   const mine = ++run;
   if (!navigator.mediaDevices || !("BarcodeDetector" in window)) throw new Error("sin-soporte");
   const ok = await BarcodeDetector.getSupportedFormats(), formats = WANTED.filter(f => ok.includes(f));
+  if (mine !== run) return null;
   if (!formats.length) throw new Error("sin-soporte");
   const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } } });
   if (mine !== run) { s.getTracks().forEach(t => t.stop()); return null; } // Se cerró mientras pedía permiso.
   stream = s; video.srcObject = s; await video.play();
+  if (mine !== run) return null;
   loop(video, new BarcodeDetector({ formats }), mine, isValid, onCode);
   const track = s.getVideoTracks()[0], cap = track.getCapabilities ? track.getCapabilities() : {};
   return { torch: cap.torch ? on => track.applyConstraints({ advanced: [{ torch: on }] }) : null };
